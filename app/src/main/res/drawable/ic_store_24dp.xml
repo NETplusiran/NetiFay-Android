@@ -1,0 +1,36 @@
+<!--
+  Storefront: scalloped awning, shop body, door.
+
+  24x24 viewport to match the other nav icons. The scallops are part of the awning outline
+  rather than overdrawn shapes, so no evenOdd holes are needed. The body and door are stroked
+  instead of filled so the shape still reads at 24dp rather than turning into a solid blob;
+  Icon() tints stroke and fill alike.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+
+    <!-- Awning: straight top, flared sides, four scallops along the bottom -->
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M3.64,3h16.72l1.24,4.4q-2.4,1.7 -4.8,0 -2.4,1.7 -4.8,0 -2.4,1.7 -4.8,0 -2.4,1.7 -4.8,0z" />
+
+    <!-- Shop body -->
+    <path
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.6"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M4.3,10.2v9.9c0,0.5 0.4,0.9 0.9,0.9h13.6c0.5,0 0.9,-0.4 0.9,-0.9v-9.9" />
+
+    <!-- Door -->
+    <path
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.6"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000"
+        android:pathData="M9.8,21v-5.5c0,-0.5 0.4,-0.9 0.9,-0.9h2.6c0.5,0 0.9,0.4 0.9,0.9V21" />
+</vector>

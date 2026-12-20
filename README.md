@@ -43,3 +43,4 @@ Android SDK 37 · JDK 21 · Gradle Wrapper
 ./gradlew :app:assemblePlaystoreDebug
 ./gradlew :app:testPlaystoreDebugUnitTest
 ```
+
