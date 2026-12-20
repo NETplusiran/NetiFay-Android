@@ -8,6 +8,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.BeforeClass
 import org.junit.Test
+import org.junit.Rule
+import org.junit.rules.TestRule
+import org.junit.runners.model.Statement
 import org.mockito.Mockito.mockStatic
 import org.mockito.kotlin.any
 import org.mockito.kotlin.mock
@@ -17,6 +20,15 @@ import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 
 class SubscriptionIndexTest {
+    // Exercise the index inside its existing JVM monitor. The Android native
+    // process lock isn't available to local JVM tests.
+    @get:Rule
+    val indexLock = TestRule { test, _ ->
+        object : Statement() {
+            override fun evaluate() = synchronized(main) { test.evaluate() }
+        }
+    }
+
     private val mainValues = mutableMapOf<String, String>()
     private val subValues = mutableMapOf<String, String>()
 
@@ -106,7 +118,7 @@ class SubscriptionIndexTest {
                 it.`when`<MMKV> { MMKV.mmkvWithID("MAIN", MMKV.MULTI_PROCESS_MODE) }.thenReturn(main)
                 it.`when`<MMKV> { MMKV.mmkvWithID("SUB", MMKV.MULTI_PROCESS_MODE) }.thenReturn(subs)
                 it.`when`<MMKV> { MMKV.mmkvWithID("SETTING", MMKV.MULTI_PROCESS_MODE) }.thenReturn(settings)
-                MmkvManager.decodeSubscriptions()
+                synchronized(main) { MmkvManager.decodeSubscriptions() }
                 MmkvManager.decodeSettingsString("test-initialize")
             }
         }

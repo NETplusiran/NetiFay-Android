@@ -208,3 +208,9 @@ dependencies {
     testImplementation(libs.mockito.kotlin)
     coreLibraryDesugaring(libs.desugar.jdk.libs)
 }
+
+
+// The pinned Mockito agent needs its newer class-file reader on JDK 25.
+tasks.withType<Test>().configureEach {
+    systemProperty("net.bytebuddy.experimental", "true")
+}

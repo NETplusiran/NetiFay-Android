@@ -37,7 +37,7 @@
 
 NetiFay is an Android client based on [v2rayNG](https://github.com/2dust/v2rayNG). Persian typography uses [Vazirmatn](https://github.com/rastikerdar/vazirmatn) under the SIL Open Font License.
 
-Android SDK 37 · JDK 21 · Gradle Wrapper
+Android SDK 37 · JDK 25 · Gradle Wrapper
 
 ```sh
 ./gradlew :app:assemblePlaystoreDebug

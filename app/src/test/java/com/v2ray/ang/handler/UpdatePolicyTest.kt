@@ -25,7 +25,7 @@ class UpdatePolicyTest {
     }
 
     @Test fun staleEditorDoesNotOverrideNewSettings() {
-        assertNull(mergeSubscriptionEdit(request, request.copy(autoUpdate = true), request))
+        assertNull(mergeSubscriptionEdit(request, request.copy(autoUpdate = !request.autoUpdate), request))
     }
 
     @Test fun changingSourceResetsLastRefresh() {
@@ -41,7 +41,7 @@ class UpdatePolicyTest {
 
     @Test fun changedSubscriptionCannotBeOverwrittenByAnOldResponse() {
         for (newer in listOf(request.copy(url = "changed"), request.copy(enabled = false),
-            request.copy(lastUpdated = 43), request.copy(autoUpdate = true))) {
+            request.copy(lastUpdated = 43), request.copy(autoUpdate = !request.autoUpdate))) {
             assertEquals(0, commitIfCurrent(newer, request, { error("stale write") }) { fail() })
         }
     }
