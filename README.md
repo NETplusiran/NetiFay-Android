@@ -8,9 +8,27 @@
 
 NetiFay is an Android VPN client based on [v2rayNG](https://github.com/2dust/v2rayNG), with a Persian interface, subscription management and automatic server selection by latency.
 
-## دانلود APK نتیفای برای اندروید
+<p align="center">
+  <strong><a href="https://github.com/NETplusiran/NetiFay-Android/releases/latest">دانلود آخرین نسخه</a></strong> · <a href="https://t.me/Netifay">کانال رسمی</a> · <a href="https://t.me/NetifayBot">دریافت سرور</a>
+</p>
 
-**[دانلود آخرین نسخه](https://github.com/NETplusiran/NetiFay-Android/releases/latest)** · [همهٔ نسخه‌ها](https://github.com/NETplusiran/NetiFay-Android/releases) · [کانال رسمی](https://t.me/Netifay) · [ربات دریافت سرور](https://t.me/NetifayBot)
+## نمایی از نتیفای
+
+| فروشگاه | افزودن سرور | صفحهٔ اصلی |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/store.png" width="275" alt="فروشگاه نتیفای و سؤالات متداول"> | <img src="docs/screenshots/add.png" width="275" alt="افزودن اشتراک و کانفیگ با کد QR یا کلیپ‌بورد"> | <img src="docs/screenshots/home.png" width="275" alt="صفحهٔ اصلی فارسی نتیفای با تست پینگ و انتخاب حالت اتصال"> |
+
+<details>
+<summary><strong>نمایش منوی برنامه و تنظیمات رابط کاربری</strong></summary>
+
+<p align="center">
+  <img src="docs/screenshots/settings.png" width="290" alt="تنظیمات رابط کاربری و زبان فارسی نتیفای">
+  <img src="docs/screenshots/menu.png" width="290" alt="منوی مدیریت شبکه، پشتیبان‌گیری و به‌روزرسانی">
+</p>
+
+</details>
+
+## دانلود APK نتیفای برای اندروید
 
 برای نصب به **اندروید ۷ یا بالاتر** نیاز دارید. اگر نمی‌دانید کدام فایل مناسب گوشی شماست، نسخهٔ عمومی را بگیرید.
 
