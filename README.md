@@ -36,12 +36,14 @@
 
 </details>
 
+<div dir="rtl" align="right">
+
 ## دانلود APK نتیفای برای اندروید
 
 برای نصب به **اندروید ۷ یا بالاتر** نیاز دارید. اگر نمی‌دانید کدام فایل مناسب گوشی شماست، نسخهٔ عمومی را بگیرید.
 
 | دستگاه | دانلود مستقیم نسخهٔ ۱.۰.۰ |
-| --- | --- |
+| ---: | ---: |
 | بیشتر گوشی‌های جدید | [ARM64](https://github.com/NETplusiran/NetiFay-Android/releases/download/v1.0.0/NetiFay_1.0.0_arm64-v8a.apk) |
 | همهٔ معماری‌های پشتیبانی‌شده | [Universal](https://github.com/NETplusiran/NetiFay-Android/releases/download/v1.0.0/NetiFay_1.0.0_universal.apk) |
 | گوشی‌های قدیمی با پردازندهٔ ۳۲ بیتی ARM | [ARMv7](https://github.com/NETplusiran/NetiFay-Android/releases/download/v1.0.0/NetiFay_1.0.0_armeabi-v7a.apk) |
@@ -66,44 +68,56 @@
 
 ۳. دکمهٔ اتصال را بزنید و در اولین اتصال، درخواست VPN اندروید را بررسی و تأیید کنید.
 
-<details>
-<summary><strong>حالت خودکار چطور سرور را انتخاب می‌کند؟</strong></summary>
+## سؤالات متداول
+
+<details dir="rtl" align="right">
+<summary dir="rtl"><strong>حالت خودکار چطور سرور را انتخاب می‌کند؟</strong></summary>
 
 نتیفای سرورهای دستی و همهٔ اشتراک‌ها را با هم مقایسه می‌کند. اگر بهترین پینگ معتبر ۵۰۰ میلی‌ثانیه یا کمتر باشد، مستقیماً به همان سرور وصل می‌شود. در صورت تأخیر بالاتر یا نبود پاسخ، اشتراک‌های فعال را یک بار به‌روز می‌کند. اگر دست‌کم یک به‌روزرسانی موفق باشد، دوباره پینگ می‌گیرد. اگر همهٔ به‌روزرسانی‌ها ناموفق باشند، بهترین سرور پاسخ‌دادهٔ قبلی را در صورت موجود بودن انتخاب می‌کند.
 
 </details>
 
-<details>
-<summary><strong>اگر نسخهٔ قدیمی را نصب دارم چه کار کنم؟</strong></summary>
+<details dir="rtl" align="right">
+<summary dir="rtl"><strong>اگر نسخهٔ قدیمی را نصب دارم چه کار کنم؟</strong></summary>
 
 نسخهٔ جدید با شناسهٔ `com.netifay.android` کنار نسخهٔ قدیمی `com.netifay.app` نصب می‌شود. تنظیمات خودکار منتقل نمی‌شوند. پیش از حذف نسخهٔ قدیمی، از آن پشتیبان بگیرید و پس از بازیابی، اتصال را بررسی کنید.
 
 </details>
 
-<details>
-<summary><strong>بررسی فایل نصب و امضای برنامه</strong></summary>
+<details dir="rtl" align="right">
+<summary dir="rtl"><strong>بررسی فایل نصب و امضای برنامه</strong></summary>
 
 [فهرست هش فایل‌های نسخهٔ ۱.۰.۰](https://github.com/NETplusiran/NetiFay-Android/releases/download/v1.0.0/SHA256SUMS.txt)
 
 اثر انگشت SHA-256 گواهی امضای برنامه
 
+<div dir="ltr" align="left">
+
 ```text
 D5:04:78:D1:3C:A2:B3:39:F7:C1:55:D9:E1:99:3F:4F:B2:76:05:2C:D9:72:AB:5B:D6:20:6C:70:32:20:24:39
 ```
 
+</div>
+
 </details>
 
-<details>
-<summary><strong>ساخت پروژه از سورس</strong></summary>
+<details dir="rtl" align="right">
+<summary dir="rtl"><strong>ساخت پروژه از سورس</strong></summary>
 
 Android SDK 37 · JDK 25 · Gradle Wrapper
+
+<div dir="ltr" align="left">
 
 ```sh
 ./gradlew :app:assemblePlaystoreDebug
 ./gradlew :app:testPlaystoreDebugUnitTest
 ```
 
+</div>
+
 </details>
+
+</div>
 
 ## پشتیبانی و مشارکت
 
