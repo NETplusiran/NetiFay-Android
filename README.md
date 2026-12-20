@@ -6,6 +6,16 @@
 
 ## نصب
 
+[دانلود نسخهٔ عمومی ۱.۰.۰](https://github.com/NETplusiran/NetiFay-Android/releases/download/v1.0.0/NetiFay_1.0.0_universal.apk) · [دانلود برای گوشی‌های ARM64](https://github.com/NETplusiran/NetiFay-Android/releases/download/v1.0.0/NetiFay_1.0.0_arm64-v8a.apk)
+
+این نسخه با شناسهٔ `com.netifay.android` مستقل از نسخهٔ قدیمی `com.netifay.app` نصب می‌شود. برای حفظ تنظیمات، پیش از حذف نسخهٔ قدیمی از آن نسخهٔ پشتیبان بگیرید. تنظیمات خودکار منتقل نمی‌شوند.
+
+اثر انگشت SHA-256 گواهی امضای نسخهٔ جدید
+
+```text
+D5:04:78:D1:3C:A2:B3:39:F7:C1:55:D9:E1:99:3F:4F:B2:76:05:2C:D9:72:AB:5B:D6:20:6C:70:32:20:24:39
+```
+
 اندروید ۷ یا بالاتر لازم است. در بخش **Releases**، فایل APK متناسب با دستگاه را از فهرست **Assets** بگیرید. اگر معماری دستگاه را نمی‌دانید، نسخهٔ **universal** را انتخاب کنید.
 
 | فایل | دستگاه |

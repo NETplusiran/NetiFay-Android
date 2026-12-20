@@ -10,10 +10,10 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.netifay.app"
+        applicationId = "com.netifay.android"
         minSdk = 24
         targetSdk = 37
-        versionCode = 2
+        versionCode = 1
         versionName = "1.0.0"
 
         val abiFilterList = (properties["ABI_FILTERS"] as? String)?.split(';')
