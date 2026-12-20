@@ -2,7 +2,7 @@
   <img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" width="92" alt="لوگوی نتیفای برای اندروید">
 </p>
 
-# NetiFay | کلاینت فارسی V2Ray برای اندروید
+# نتیفای , NetiFay | کلاینت ویتوری فارسی V2Ray برای اندروید
 
 <p align="center">
   <a href="https://github.com/NETplusiran/NetiFay-Android/releases/download/v1.0.0/NetiFay_1.0.0_universal.apk"><img src="https://img.shields.io/badge/Download-Universal-007E65?style=for-the-badge&amp;logo=android&amp;logoColor=white&amp;labelColor=132B49" alt="دانلود مستقیم Universal"></a>
