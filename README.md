@@ -4,6 +4,16 @@
 
 # NetiFay | کلاینت فارسی V2Ray برای اندروید
 
+<p align="center">
+  <a href="https://github.com/NETplusiran/NetiFay-Android/releases/download/v1.0.0/NetiFay_1.0.0_universal.apk"><img src="https://img.shields.io/badge/Download-Universal-007E65?style=for-the-badge&amp;logo=android&amp;logoColor=white&amp;labelColor=132B49" alt="دانلود مستقیم Universal"></a>
+  <a href="https://github.com/NETplusiran/NetiFay-Android/releases/download/v1.0.0/NetiFay_1.0.0_arm64-v8a.apk"><img src="https://img.shields.io/badge/Download-ARM64-075EE5?style=for-the-badge&amp;logo=android&amp;logoColor=white&amp;labelColor=132B49" alt="دانلود مستقیم ARM64"></a>
+</p>
+<p align="center">
+  <a href="https://github.com/NETplusiran/NetiFay-Android/releases/download/v1.0.0/NetiFay_1.0.0_armeabi-v7a.apk"><img src="https://img.shields.io/badge/Download-ARMv7-23549C?style=for-the-badge&amp;logo=android&amp;logoColor=white&amp;labelColor=132B49" alt="دانلود مستقیم ARMv7"></a>
+  <a href="https://github.com/NETplusiran/NetiFay-Android/releases/download/v1.0.0/NetiFay_1.0.0_x86.apk"><img src="https://img.shields.io/badge/Download-x86-23549C?style=for-the-badge&amp;logo=android&amp;logoColor=white&amp;labelColor=132B49" alt="دانلود مستقیم x86"></a>
+  <a href="https://github.com/NETplusiran/NetiFay-Android/releases/download/v1.0.0/NetiFay_1.0.0_x86_64.apk"><img src="https://img.shields.io/badge/Download-x86__64-23549C?style=for-the-badge&amp;logo=android&amp;logoColor=white&amp;labelColor=132B49" alt="دانلود مستقیم x86_64"></a>
+</p>
+
 با **نتیفای** می‌توانید کانفیگ‌های دستی و چند اشتراک را یک‌جا مدیریت کنید. برای اتصال، سرور دلخواهتان را انتخاب کنید یا بگذارید برنامه پینگ واقعی همهٔ سرورها را بسنجد و به سروری با کمترین تأخیر وصل شود.
 
 NetiFay is an Android VPN client based on [v2rayNG](https://github.com/2dust/v2rayNG), with a Persian interface, subscription management and automatic server selection by latency.
