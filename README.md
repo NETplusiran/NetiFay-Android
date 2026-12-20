@@ -16,8 +16,6 @@
 
 با **نتیفای** می‌توانید کانفیگ‌های دستی و چند اشتراک را یک‌جا مدیریت کنید. برای اتصال، سرور دلخواهتان را انتخاب کنید یا بگذارید برنامه پینگ واقعی همهٔ سرورها را بسنجد و به سروری با کمترین تأخیر وصل شود.
 
-NetiFay is an Android VPN client based on [v2rayNG](https://github.com/2dust/v2rayNG), with a Persian interface, subscription management and automatic server selection by latency.
-
 <p align="center">
   <strong><a href="https://github.com/NETplusiran/NetiFay-Android/releases/latest">دانلود آخرین نسخه</a></strong> · <a href="https://t.me/Netifay">کانال رسمی</a> · <a href="https://t.me/NetifayBot">دریافت سرور</a>
 </p>
