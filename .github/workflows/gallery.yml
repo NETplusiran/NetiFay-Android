@@ -1,0 +1,68 @@
+name: NetiFay gallery
+on:
+  push:
+    branches: [docs/gallery-capture]
+permissions: {}
+jobs:
+  gallery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Fetch and verify signed APK
+        run: |
+          curl -fsSL https://github.com/NETplusiran/NetiFay-Android/releases/download/v1.0.0/NetiFay_1.0.0_x86_64.apk -o app.apk
+          echo "97afbc2ba7614294bcf4d2af71642a3447b301773ea12953d73b23a9e1ed637a  app.apk" | sha256sum -c
+          mkdir shots
+          sudo chown "$USER" /dev/kvm
+          cat > capture.py <<'PY'
+          import subprocess as sp, re, time, xml.etree.ElementTree as ET
+          def adb(*args): return sp.check_output(['adb',*args])
+          def shell(*args): return adb('shell',*args)
+          def shot(name):
+              time.sleep(2)
+              open('shots/'+name+'.png','wb').write(adb('exec-out','screencap','-p'))
+          def tap(*names):
+              shell('uiautomator','dump','/sdcard/views.xml')
+              root=ET.fromstring(shell('cat','/sdcard/views.xml'))
+              for n in root.iter('node'):
+                  if n.get('content-desc') in names or n.get('text') in names:
+                      a,b,c,d=map(int,re.findall(r'\d+',n.get('bounds')))
+                      shell('input','tap',str((a+c)//2),str((b+d)//2))
+                      return
+              print([n.get('content-desc') or n.get('text') for n in root.iter('node')][:50])
+          shell('wm','size','1080x2220')
+          shell('wm','density','420')
+          adb('install','-g','app.apk')
+          pkg='com.netifay.android'
+          shell('cmd','locale','set-app-locales',pkg,'--locales','fa-IR')
+          shell('monkey','-p',pkg,'1')
+          time.sleep(7)
+          shot('home')
+          tap('فروشگاه','Store')
+          shot('store')
+          tap('سرورها','Servers')
+          shot('servers')
+          tap('افزودن کانفیگ','Add configuration','Add config')
+          shot('add')
+          shell('input','keyevent','4')
+          time.sleep(1)
+          tap('باز کردن منوی پیمایش','Open navigation menu')
+          shot('menu')
+          tap('تنظیمات','Settings')
+          shot('settings')
+          PY
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          script: python3 capture.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gallery
+          path: shots/*.png
+          retention-days: 1
+
