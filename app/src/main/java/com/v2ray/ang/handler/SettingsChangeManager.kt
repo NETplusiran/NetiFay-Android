@@ -34,6 +34,23 @@ object SettingsChangeManager {
         makeSetupGroupTab()
     }
 
+    // Coalesce drag events without waiting for the user to exit routing settings.
+    private val main by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
+    private val applyRoutes = Runnable {
+        com.v2ray.ang.core.LauncherManager.restartService(com.v2ray.ang.AngApplication.application)
+    }
+
+    @Synchronized
+    fun cancelPendingRoutes() {
+        main.removeCallbacks(applyRoutes)
+    }
+
+    @Synchronized
+    fun routingChanged() {
+        main.removeCallbacks(applyRoutes)
+        main.postDelayed(applyRoutes, 350L)
+    }
+
     fun makeRestartService() {
         restartService.set(true)
     }

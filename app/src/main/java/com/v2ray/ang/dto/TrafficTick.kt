@@ -10,7 +10,7 @@ import java.io.Serializable
  *
  * @param upSpeed/downSpeed bytes per second over the last tick (proxy + direct)
  * @param sessionUp/sessionDown bytes accumulated since the session started
- * @param connectedSince epoch millis the session started, or 0 when not connected
+ * @param connectedSince elapsed realtime millis the session started, or 0 when not connected
  */
 data class TrafficTick(
     val upSpeed: Double = 0.0,

@@ -52,7 +52,7 @@ interface MainDataSource : Closeable {
     ): Pair<Int, Int>
 
     fun updateConfigViaSubAll(): SubscriptionUpdateResult
-    fun updateConfigViaSub(subscriptionCache: SubscriptionCache): SubscriptionUpdateResult
+    fun updateConfigViaSub(subscriptionCache: SubscriptionCache, onCall: (okhttp3.Call) -> Unit = {}, active: () -> Boolean = { true }): SubscriptionUpdateResult
 
     fun shareNonCustomConfigsToClipboard(guids: List<String>): Int
     fun share2QRCode(guid: String): android.graphics.Bitmap?

@@ -1,0 +1,19 @@
+<resources>
+    <string name="net_search_timeout">Search timed out before all servers were tested. Please try again.</string>
+    <string name="net_install_permission">Allow NetiFay to install apps to complete this update.</string>
+    <string name="net_incomplete_scan">Some servers could not be tested. Please retry.</string>
+    <string name="net_probe_failed">Connection test failed. Check your network and server.</string>
+    <string name="net_sub_failed">Subscription update or scheduling failed. Check the subscription settings.</string>
+    <string name="net_stop_retry">Stop not confirmed. Tap to retry.</string>
+    <string name="net_recovering">Reconnecting…</string>
+    <string name="net_legacy_restore">This older backup lacks asset settings or ping history. Missing data will stay unchanged. Replace the included data?</string>
+    <string name="net_auto_retry">Try again</string>
+    <string name="net_auto_manual">Choose manually</string>
+    <string name="net_auto_refresh">Updating subscriptions</string>
+    <string name="net_auto_next">Trying another server</string>
+    <string name="net_auto_progress">Checked %1$d of %2$d servers · Tap to cancel</string>
+    <string name="net_auto_empty">No servers to check. Add a server or subscription.</string>
+    <string name="net_auto_sub_failure">No server responded and subscriptions could not be updated. Check your internet and subscription links.</string>
+    <string name="net_auto_prepare">Could not load the server list. Check your profiles and try again.</string>
+    <string name="net_auto_exhausted">Could not connect. No other server responded.</string>
+</resources>

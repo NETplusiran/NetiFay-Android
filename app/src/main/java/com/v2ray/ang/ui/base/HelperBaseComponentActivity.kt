@@ -27,9 +27,9 @@ abstract class HelperBaseComponentActivity : BaseComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        fileChooser = FileChooserHelper(this)
+        fileChooser = FileChooserHelper(this, ::onFilePicked, ::onDocumentCreated)
         permissionRequester = PermissionHelper(this)
-        qrCodeScanner = QRCodeScannerHelper(this)
+        qrCodeScanner = QRCodeScannerHelper(this, ::onQrScanned)
     }
 
     /**
@@ -46,44 +46,12 @@ abstract class HelperBaseComponentActivity : BaseComponentActivity() {
         permissionRequester.request(permissionType, onGranted)
     }
 
-    /**
-     * Launch file chooser with ACTION_GET_CONTENT intent.
-     * Convenience method that delegates to fileChooser helper.
-     *
-     * @param mimeType MIME type filter for files
-     * @param onResult Callback invoked with the selected file URI (null if cancelled)
-     */
-    protected fun launchFileChooser(
-        mimeType: String = "*/*",
-        onResult: (Uri?) -> Unit
-    ) {
-        fileChooser.launch(mimeType, onResult)
-    }
+    // Rebind result handlers on every creation, including Android restoring a pending picker.
+    protected open fun onFilePicked(uri: Uri?) {}
+    protected open fun onDocumentCreated(uri: Uri?) {}
+    protected open fun onQrScanned(scanResult: String?) {}
 
-    /**
-     * Launch document creator to create a new file at user-selected location.
-     * Convenience method that delegates to fileChooser helper.
-     * Note: No permission check needed as CreateDocument uses Storage Access Framework.
-     *
-     * @param fileName Default file name for the new document
-     * @param onResult Callback invoked with the created file URI (null if cancelled)
-     */
-    protected fun launchCreateDocument(
-        fileName: String,
-        onResult: (Uri?) -> Unit
-    ) {
-        fileChooser.createDocument(fileName, onResult)
-    }
-
-    /**
-     * Launch QR code scanner with camera permission check.
-     * Convenience method that delegates to qrCodeScanner helper.
-     *
-     * @param onResult Callback invoked with the scan result string (null if cancelled or failed)
-     */
-    protected fun launchQRCodeScanner(
-        onResult: (String?) -> Unit
-    ) {
-        qrCodeScanner.launch(onResult)
-    }
+    protected fun launchFileChooser(mimeType: String = "*/*") = fileChooser.launch(mimeType)
+    protected fun launchCreateDocument(fileName: String) = fileChooser.createDocument(fileName)
+    protected fun launchQRCodeScanner() = qrCodeScanner.launch()
 }

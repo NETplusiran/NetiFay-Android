@@ -42,9 +42,10 @@ import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.extension.isComplexType
 import com.v2ray.ang.extension.moveItem
 import com.v2ray.ang.extension.toast
-import com.v2ray.ang.extension.toastSuccess
+import androidx.activity.viewModels
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsManager
+import com.v2ray.ang.handler.ChainMembers
 import com.v2ray.ang.ui.base.BaseComponentActivity
 import com.v2ray.ang.ui.compose.AppTopBar
 import com.v2ray.ang.ui.compose.DeleteConfirmDialog
@@ -59,27 +60,45 @@ import java.util.UUID
 class ServerProxyChainActivity : BaseComponentActivity() {
 
     private val editGuid by lazy { intent.getStringExtra("guid").orEmpty() }
-    private val isRunning by lazy {
-        intent.getBooleanExtra("isRunning", false)
-                && editGuid.isNotEmpty()
-                && editGuid == MmkvManager.getSelectServer()
-    }
+    private val isRunning get() = runningProfile.value
+    private val runningProfile = observeRunningProfile { editGuid }
+    private val saves by viewModels<ProfileSaveViewModel>()
     private val subscriptionId by lazy { intent.getStringExtra("subscriptionId") }
 
     private lateinit var allRemarks: List<String>
+    private val memberIds = linkedMapOf<String, String>()
     private lateinit var initialRemarks: String
     private lateinit var initialMembers: List<String>
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        saves.observe(this)
 
-        allRemarks = SettingsManager.getProfileRemarks(
-            excludeConfigTypes = setOf(EConfigType.CUSTOM, EConfigType.POLICYGROUP, EConfigType.PROXYCHAIN)
-        )
+        val indexed = SettingsManager.indexedProfiles()
+        val eligible = indexed.filterValues { !it.configType.isComplexType() && it.remarks.isNotBlank() }
+        val grouped = eligible.entries.groupBy { it.value.remarks.trim() }
+        for ((name, entries) in grouped) {
+            for ((id, profile) in entries) {
+                val label = if (entries.size == 1) name else "$name · ${profile.server}:${profile.serverPort}"
+                var unique = label
+                var suffix = 2
+                while (unique in memberIds || (unique != name && unique in grouped)) unique = "$label (${suffix++})"
+                memberIds[unique] = id
+            }
+        }
+        allRemarks = memberIds.keys.toList()
         val config = MmkvManager.decodeServerConfig(editGuid)
         initialRemarks = config?.remarks ?: ""
-        initialMembers = com.v2ray.ang.handler.ChainMembers.decode(config?.proxyChainProfiles)
-            .ifEmpty { listOf("", "") }
+        initialMembers = (config?.chainReferences?.map { reference ->
+            val id = ChainMembers.memberId(reference, indexed)
+            memberIds.entries.firstOrNull { it.value == id }?.key.orEmpty()
+        } ?: ChainMembers.decode(config?.proxyChainProfiles).map { label ->
+            // The original ID of a duplicate legacy label is unknowable.
+            label.takeIf { grouped[it]?.size == 1 } ?: ""
+        }).ifEmpty { listOf("", "") }
+        if (config != null && initialMembers.any { it.isBlank() }) {
+            toast(R.string.server_proxy_chain_members_unselected)
+        }
     }
 
     @Composable
@@ -119,8 +138,9 @@ class ServerProxyChainActivity : BaseComponentActivity() {
             return false
         }
 
+        val indexed = SettingsManager.indexedProfiles()
         val invalidMembers = chainMembers.filter { member ->
-            val profile = SettingsManager.uniqueChainMember(member)
+            val profile = indexed[memberIds[member]]
             profile == null || profile.configType.isComplexType()
         }
 
@@ -139,7 +159,9 @@ class ServerProxyChainActivity : BaseComponentActivity() {
                 ?: ProfileItem.create(EConfigType.PROXYCHAIN)
 
         config.remarks = remarks.trim()
-        config.proxyChainProfiles = com.v2ray.ang.handler.ChainMembers.encode(chainMembers)
+        val ids = chainMembers.map { memberIds.getValue(it) }
+        config.proxyChainProfiles = ChainMembers.encode(ids.map { indexed.getValue(it).remarks })
+        config.chainReferences = ids.map { ChainMembers.reference(it, indexed.getValue(it)) }
 
         config.description =
             chainMembers.joinToString(" -> ")
@@ -151,17 +173,7 @@ class ServerProxyChainActivity : BaseComponentActivity() {
             config.subscriptionId = subscriptionId.orEmpty()
         }
 
-        val savedGuid = MmkvManager.saveFromEditor(editGuid, config)
-        toastSuccess(R.string.toast_success)
-
-        ProfileEditorResult.run {
-            finishSaved(
-                guid = savedGuid,
-                restartService = isRunning
-            )
-        }
-
-        return true
+        return saves.submit(editGuid, config)
     }
 
     private fun deleteServer(): Boolean {
@@ -174,7 +186,10 @@ class ServerProxyChainActivity : BaseComponentActivity() {
             return false
         }
 
-        MmkvManager.removeServer(editGuid)
+        if (MmkvManager.removeCandidates(listOf(editGuid), invalidOnly = false) == 0) {
+            toast(R.string.toast_action_not_allowed)
+            return false
+        }
 
         ProfileEditorResult.run {
             finishDeleted(editGuid)

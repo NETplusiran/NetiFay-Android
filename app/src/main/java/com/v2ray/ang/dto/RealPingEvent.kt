@@ -9,6 +9,6 @@ sealed class RealPingEvent {
     data class Result(val guid: String, val delayMillis: Long) : RealPingEvent()
 
     /** The entire batch has finished or been cancelled. */
-    data class Finish(val status: String) : RealPingEvent()
+    data class Finish(val status: String, val confirmedFailures: List<String> = emptyList()) : RealPingEvent()
 }
 

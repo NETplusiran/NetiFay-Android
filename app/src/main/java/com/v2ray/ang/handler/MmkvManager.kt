@@ -279,15 +279,71 @@ object MmkvManager {
     }
 
 
-    // Editing a server must not publish its GUID into a different group.
-    internal fun saveFromEditor(guid: String, config: ProfileItem): String {
-        if (guid.isBlank()) return encodeServerConfig(guid, config)
-        return withProfileIndexLock {
-            val stored = decodeServerConfig(guid)?.subscriptionId.orEmpty()
-            val owner = resolveEditorGroup(guid, stored, config.subscriptionId, ::decodeSubsList, ::decodeServerList)
-            config.subscriptionId = owner
-            encodeServerConfig(guid, config)
+    // Freeze unambiguous legacy names before edits. Never guess which duplicate was intended.
+    private fun protectChains(removed: Set<String> = emptySet(), incoming: Map<String, ProfileItem> = emptyMap()) {
+        val indexed = SettingsManager.indexedProfiles()
+        val pending = mutableMapOf<String, ProfileItem>()
+        for ((key, chain) in indexed) {
+            if (key in removed || chain.configType != com.v2ray.ang.enums.EConfigType.PROXYCHAIN) continue
+            val refs = chain.chainReferences ?: try {
+                ChainMembers.resolve(chain.proxyChainProfiles, indexed.values.toList()).map { member ->
+                    ChainMembers.reference(indexed.entries.first { it.value === member }.key, member)
+                }
+            } catch (_: InvalidChain) {
+                continue // Already ambiguous: the editor requires explicit member selection.
+            }
+            val bound = refs.map { ref ->
+                val old = ChainMembers.memberId(ref, indexed) ?: return@map ref
+                if (old !in removed) return@map ref
+                val id = ProfileReplacement.findSelectedReplacement(incoming, old, indexed[old])
+                requireStorageWrite(id != null, "Subscription would orphan a chain member")
+                // Keep the old reference valid until the replacement index has committed.
+                val stable = ChainMembers.reference(old, indexed.getValue(old))
+                requireStorageWrite(ChainMembers.memberId(stable, incoming) == id,
+                    "Ambiguous subscription chain replacement")
+                stable
+            }
+            if (bound != chain.chainReferences) {
+                pending[key] = chain.copy(chainReferences = bound)
+            }
         }
+        pending.forEach { (key, chain) ->
+            requireStorageWrite(profileFullStorage.encode(key, JsonUtil.toJson(chain)), "Failed to preserve chain references")
+        }
+    }
+
+    private fun canRemoveGroup(removable: List<String>): Boolean = try {
+        protectChains(removable.toSet())
+        true
+    } catch (_: ProfileStorageException) {
+        false
+    }
+
+    // Editing a server must not publish its GUID into a different group.
+    internal fun saveFromEditor(guid: String, config: ProfileItem, raw: String? = null): String? = try {
+        withProfileIndexLock {
+            val key = guid.ifBlank { Utils.getUuid() }
+            if (guid.isNotBlank()) {
+                val stored = decodeServerConfig(guid) ?: return@withProfileIndexLock null
+                val owner = resolveEditorGroup(guid, stored.subscriptionId, config.subscriptionId, ::decodeSubsList, ::decodeServerList)
+                if (guid !in decodeServerList(owner)) return@withProfileIndexLock null
+                config.subscriptionId = owner
+            }
+            protectChains()
+            val oldRaw = if (raw != null) serverRawStorage.decodeString(key) else null
+            if (raw != null && !serverRawStorage.encode(key, raw)) return@withProfileIndexLock null
+            try {
+                encodeServerConfig(key, config)
+            } catch (failure: ProfileStorageException) {
+                if (raw != null && guid.isNotBlank()) {
+                    if (oldRaw == null) serverRawStorage.remove(key) else serverRawStorage.encode(key, oldRaw)
+                }
+                throw failure
+            }
+        }
+    } catch (failure: ProfileStorageException) {
+        Log.e(TAG, "Editor save failed", failure)
+        null
     }
 
     internal fun resolveEditorGroup(
@@ -333,7 +389,7 @@ object MmkvManager {
                     persistServerList(serverList, subId),
                     "Failed to publish profile index",
                 )
-                if (getSelectServer().isNullOrBlank()) {
+                if (getSelectServer() == null) {
                     requireStorageWrite(
                         mainStorage.encode(KEY_SELECTED_SERVER, key),
                         "Failed to update selected profile",
@@ -367,6 +423,7 @@ object MmkvManager {
             } else {
                 decodeServerList(subscriptionId).toList()
             }
+            protectChains(replacedServers.toSet(), profiles)
             val previousSelection = getSelectServer()
             val selectedProfile = if (!append &&
                 previousSelection != null &&
@@ -376,7 +433,7 @@ object MmkvManager {
             } else {
                 null
             }
-            val replacementSelection = ProfileReplacement.findSelectedReplacement(
+            val replacementSelection = if (previousSelection == "") null else ProfileReplacement.findSelectedReplacement(
                 profiles = profiles,
                 currentSelection = previousSelection,
                 selectedProfile = selectedProfile,
@@ -418,7 +475,11 @@ object MmkvManager {
             }
             if (replacedServers.isEmpty()) return@withProfileIndexLock
 
-            val protectedServer = replacementSelection ?: previousSelection
+            if (selectedProfile != null && replacementSelection == null) {
+                // Empty means explicit reselection is required, even if another group updates next.
+                requireStorageWrite(mainStorage.encode(KEY_SELECTED_SERVER, ""), "Failed to clear stale selection")
+            }
+            val protectedServer = replacementSelection ?: previousSelection?.takeUnless { it in replacedServers }
             val referencedByOtherGroups = decodeServersReferencedByOtherGroups(subscriptionId)
             val removablePayloads = ProfileReplacement.findRemovablePayloads(
                 replacedServers = replacedServers,
@@ -456,6 +517,7 @@ object MmkvManager {
         val selected = getSelectServer()
         if (ids.isEmpty()) return@withProfileIndexLock true
         val removable = checkNotNull(exclusiveProfiles(ids, decodeServersReferencedByOtherGroups(DEFAULT_SUBSCRIPTION_ID)))
+        if (!canRemoveGroup(removable)) return@withProfileIndexLock false
         val clearsSelection = selected != null && selected in removable
         if (protectSelection && clearsSelection) return@withProfileIndexLock false
         requireStorageWrite(persistServerList(emptyList(), DEFAULT_SUBSCRIPTION_ID), "Failed to clear manual profiles")
@@ -473,7 +535,17 @@ object MmkvManager {
     fun removeServers(guids: List<String>, subscriptionId: String): Int =
         withProfileIndexLock {
             val serverList = decodeServerList(subscriptionId)
-            val removable = removableProfiles(guids, serverList, getSelectServer())
+            val candidates = removableProfiles(guids, serverList, getSelectServer())
+            if (candidates.isEmpty()) return@withProfileIndexLock 0
+            val indexed = SettingsManager.indexedProfiles()
+            val protected = indexed.values.flatMap { chain ->
+                if (chain.configType != com.v2ray.ang.enums.EConfigType.PROXYCHAIN) emptyList()
+                else chain.chainReferences?.mapNotNull { ChainMembers.memberId(it, indexed) }
+                    ?: ChainMembers.decode(chain.proxyChainProfiles).mapNotNull { name ->
+                        indexed.entries.singleOrNull { it.value.remarks.trim() == name }?.key
+                    }
+            }.toSet()
+            val removable = candidates - protected
             if (removable.isEmpty()) return@withProfileIndexLock 0
             val payloads = exclusiveProfiles(removable.toList(), decodeServersReferencedByOtherGroups(subscriptionId))
                 ?: return@withProfileIndexLock 0
@@ -678,6 +750,7 @@ object MmkvManager {
             JsonUtil.fromJsonSafe(raw, Array<String>::class.java)?.toList() ?: return@withProfileIndexLock false
         val removable = exclusiveProfiles(ids, decodeServersReferencedByOtherGroups(subid))
             ?: return@withProfileIndexLock false
+        if (!canRemoveGroup(removable)) return@withProfileIndexLock false
         if (!mainStorage.encode(KEY_SUB_IDS, JsonUtil.toJson(subsList))) return@withProfileIndexLock false
         mainStorage.remove(serverListKey(subid))
         subStorage.remove(subid)
@@ -802,9 +875,9 @@ object MmkvManager {
      * @param assetid The asset ID.
      * @param assetItem The asset item.
      */
-    fun encodeAsset(assetid: String, assetItem: AssetUrlItem) {
+    fun encodeAsset(assetid: String, assetItem: AssetUrlItem): Boolean {
         val key = assetid.ifBlank { Utils.getUuid() }
-        assetStorage.encode(key, JsonUtil.toJson(assetItem))
+        return assetStorage.encode(key, JsonUtil.toJson(assetItem))
     }
 
     /**
@@ -838,11 +911,9 @@ object MmkvManager {
      *
      * @param rulesetList The list of routing rulesets.
      */
-    fun encodeRoutingRulesets(rulesetList: MutableList<RulesetItem>?) {
-        if (rulesetList == null)
-            encodeSettings(PREF_ROUTING_RULESET, "")
-        else
-            encodeSettings(PREF_ROUTING_RULESET, JsonUtil.toJson(rulesetList))
+    fun encodeRoutingRulesets(rulesetList: MutableList<RulesetItem>?, notify: Boolean = true) {
+        val value = rulesetList?.let { JsonUtil.toJson(it) }.orEmpty()
+        if (encodeSettings(PREF_ROUTING_RULESET, value) && notify) SettingsChangeManager.routingChanged()
     }
 
     //endregion
@@ -899,6 +970,32 @@ object MmkvManager {
      * @param value The settings value.
      * @return Whether the encoding was successful.
      */
+    internal data class AppScope(val enabled: Boolean, val bypass: Boolean, val packages: Set<String>)
+
+    private inline fun <T> withScopeLock(block: () -> T): T = synchronized(settingsStorage) {
+        settingsStorage.lock()
+        try { block() } finally { settingsStorage.unlock() }
+    }
+
+    private fun readScope() = AppScope(
+        decodeSettingsBool(com.v2ray.ang.AppConfig.PREF_PER_APP_PROXY, false),
+        decodeSettingsBool(com.v2ray.ang.AppConfig.PREF_BYPASS_APPS, false),
+        decodeSettingsStringSet(com.v2ray.ang.AppConfig.PREF_PER_APP_PROXY_SET).orEmpty().toSet()
+    )
+
+    internal fun appScope() = withScopeLock { readScope() }
+
+    internal fun importAppScope(next: AppScope): Boolean = withScopeLock {
+        val old = readScope()
+        fun write(value: AppScope): Boolean {
+            val packages = encodeSettings(com.v2ray.ang.AppConfig.PREF_PER_APP_PROXY_SET, value.packages.toMutableSet())
+            val mode = encodeSettings(com.v2ray.ang.AppConfig.PREF_BYPASS_APPS, value.bypass)
+            val enabled = encodeSettings(com.v2ray.ang.AppConfig.PREF_PER_APP_PROXY, value.enabled)
+            return packages && mode && enabled && readScope() == value
+        }
+        applyVerifiedScope(old, next, ::write) { Log.e(TAG, "Cannot restore previous per-app settings") }
+    }
+
     fun encodeSettings(key: String, value: Boolean): Boolean {
         return settingsStorage.encode(key, value)
     }
@@ -1020,10 +1117,43 @@ object MmkvManager {
 
     //endregion
 
+    internal fun restoreWithRollback(source: java.io.File, expected: Long): Boolean = withProfileIndexLock {
+        val account = decodeWebDavConfig()
+        val snapshot = java.io.File(source.parentFile, "rollback_${System.nanoTime()}")
+        if (!snapshot.mkdir()) return@withProfileIndexLock false
+        var retain = false
+        try {
+            listOf(mainStorage, profileFullStorage, serverRawStorage, serverAffStorage,
+                subStorage, assetStorage, settingsStorage).forEach { it.sync() }
+            val count = MMKV.backupAllToDirectory(snapshot.absolutePath).toLong()
+            if (count <= 0 || completeBackup(snapshot) != count) return@withProfileIndexLock false
+            // Preserve the local account in the private rollback copy, never in the exported archive.
+            val committed = runCatching {
+                MMKV.restoreAllFromDirectory(source.absolutePath).toLong() == expected &&
+                    (account == null || encodeWebDavConfig(account))
+            }.getOrDefault(false)
+            if (!committed) {
+                retain = !runCatching {
+                    MMKV.restoreAllFromDirectory(snapshot.absolutePath).toLong() == count
+                }.getOrDefault(false)
+                if (retain) Log.e(TAG, "Restore rollback failed, preserved ${snapshot.name}")
+            }
+            committed
+        } finally {
+            if (!retain) snapshot.deleteRecursively()
+        }
+    }
+
     // Rebuild MAIN in a fresh file. Removing a key in place can leave old values in MMKV pages.
     internal fun exportBackup(directory: java.io.File): Boolean = withProfileIndexLock {
         val path = directory.absolutePath
-        if (MMKV.backupAllToDirectory(path) <= 0) return@withProfileIndexLock false
+        // Materialize the stores so an empty store also replaces stale data on restore.
+        val stores = listOf(mainStorage, profileFullStorage, serverRawStorage, serverAffStorage,
+            subStorage, assetStorage, settingsStorage)
+        stores.forEach { it.sync() }
+        val count = MMKV.backupAllToDirectory(path)
+        val required = listOf(ID_MAIN, ID_PROFILE_FULL_CONFIG, ID_SERVER_RAW, ID_SERVER_AFF, ID_SUB, ID_ASSET, ID_SETTING)
+        if (required.any { !java.io.File(directory, it).isFile } || backupStoreCount(directory) != count.toLong()) return@withProfileIndexLock false
         for (name in listOf(ID_MAIN, "$ID_MAIN.crc")) {
             if (!java.io.File(directory, name).delete()) return@withProfileIndexLock false
         }
@@ -1035,7 +1165,7 @@ object MmkvManager {
                 if (!clean.encode(key, value)) return@withProfileIndexLock false
             }
             clean.sync()
-            true
+            writeBackupInventory(directory) && backupStoreCount(directory) == count.toLong()
         } finally {
             clean.close()
         }

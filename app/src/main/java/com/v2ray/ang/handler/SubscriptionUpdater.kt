@@ -43,7 +43,7 @@ object SubscriptionUpdater {
             }
 
         MmkvManager.decodeSubscriptions()
-            .filter { it.subscription.autoUpdate && it.subscription.url.isNotEmpty() }
+            // Visit disabled subscriptions too, so old periodic jobs are cancelled.
             .forEach { sub ->
                 scheduleOne(
                     context = context,
@@ -61,6 +61,15 @@ object SubscriptionUpdater {
      * Sync a single subscription's task.
      * Call from: SubEditActivity after saving, after a manual update (to reset the timer).
      */
+    fun rescheduleUpdated(id: String) {
+        try {
+            syncOne(subId = id)
+        } catch (e: Exception) {
+            LogUtil.e(AppConfig.TAG, "Cannot reschedule updated subscription $id", e)
+            MessageHelper.sendMsg2UI(AngApplication.application, AppConfig.MSG_SUB_FAILURE, id)
+        }
+    }
+
     fun syncOne(context: Context = AngApplication.application, subId: String) {
         scheduleOne(
             context = context,
@@ -74,8 +83,18 @@ object SubscriptionUpdater {
      * Call from: when a subscription is deleted.
      */
     fun cancelOne(context: Context = AngApplication.application, subId: String) {
-        RemoteWorkManager.getInstance(context)
-            .cancelUniqueWork(taskName(subId))
+        observeSchedule(subId, RemoteWorkManager.getInstance(context).cancelUniqueWork(taskName(subId)))
+    }
+
+    private fun observeSchedule(id: String, result: com.google.common.util.concurrent.ListenableFuture<*>) {
+        result.addListener({
+            try {
+                result.get()
+            } catch (failure: Exception) {
+                LogUtil.e(AppConfig.TAG, "Subscription scheduling failed for $id", failure)
+                MessageHelper.sendMsg2UI(AngApplication.application, AppConfig.MSG_SUB_FAILURE, id)
+            }
+        }, androidx.core.content.ContextCompat.getMainExecutor(AngApplication.application))
     }
 
 
@@ -92,14 +111,9 @@ object SubscriptionUpdater {
     ) {
         val subItem = MmkvManager.decodeSubscription(subId) ?: return
         val rw = RemoteWorkManager.getInstance(context)
-        if (!subItem.autoUpdate) {
+        if (!subItem.enabled || !subItem.autoUpdate || subItem.url.isBlank()) {
             cancelOne(context, subId)
             LogUtil.d(AppConfig.TAG, "SubscriptionUpdater: cancelled task for ${subItem.remarks}")
-            return
-        }
-
-        if (subItem.url.isEmpty()) {
-            LogUtil.i(AppConfig.TAG, "SubscriptionUpdater: url isEmpty for ${subItem.remarks}, skip")
             return
         }
 
@@ -134,11 +148,7 @@ object SubscriptionUpdater {
             .addTag(AppConfig.SUBSCRIPTION_UPDATE_TASK_NAME)
             .build()
 
-        rw.enqueueUniquePeriodicWork(
-            taskName(subId),
-            existingWorkPolicy,
-            request
-        )
+        observeSchedule(subId, rw.enqueueUniquePeriodicWork(taskName(subId), existingWorkPolicy, request))
 
         LogUtil.i(
             AppConfig.TAG,
@@ -178,10 +188,15 @@ object SubscriptionUpdater {
                 return Result.success()
             val started = MessageHelper.sendMsg2SubscriptionService(
                 applicationContext,
-                SubscriptionUpdateMessage(AppConfig.MSG_SUB_UPDATE_START, true, listOf(subId), alreadyDownloaded = true)
+                SubscriptionUpdateMessage(AppConfig.MSG_SUB_UPDATE_START, true, listOf(subId),
+                    alreadyDownloaded = true, test = true,
+                    remove = MmkvManager.decodeSettingsBool(AppConfig.PREF_AUTO_REMOVE_INVALID_AFTER_TEST, false),
+                    sort = MmkvManager.decodeSettingsBool(AppConfig.PREF_AUTO_SORT_AFTER_TEST, false))
             )
 
-            return if (started) Result.success() else Result.retry()
+            if (!started) LogUtil.w(AppConfig.TAG, "Post-update ping unavailable for $subId")
+            // The download was committed. Do not fetch it again for an optional ping.
+            return Result.success()
         }
     }
 }

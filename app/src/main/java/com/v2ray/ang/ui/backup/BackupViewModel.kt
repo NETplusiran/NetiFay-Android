@@ -2,7 +2,7 @@ package com.v2ray.ang.ui.backup
 
 import android.app.Application
 import android.net.Uri
-import com.tencent.mmkv.MMKV
+import com.v2ray.ang.handler.completeBackup
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.dto.entities.WebDavConfig
@@ -21,6 +21,19 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 class BackupViewModel(application: Application) : BaseViewModel(application) {
+
+    private val legacyPrompt = MutableStateFlow<kotlinx.coroutines.CompletableDeferred<Boolean>?>(null)
+    val pendingLegacyRestore = legacyPrompt.asStateFlow()
+
+    fun confirmLegacyRestore(allow: Boolean) {
+        legacyPrompt.value?.complete(allow)
+    }
+
+    private suspend fun confirmPartialRestore(): Boolean {
+        val reply = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        if (!legacyPrompt.compareAndSet(null, reply)) return false
+        return try { reply.await() } finally { legacyPrompt.compareAndSet(reply, null) }
+    }
 
     private val _webDavConfig = MutableStateFlow(MmkvManager.decodeWebDavConfig())
     val webDavConfig: StateFlow<WebDavConfig?> = _webDavConfig.asStateFlow()
@@ -84,6 +97,7 @@ class BackupViewModel(application: Application) : BaseViewModel(application) {
             } finally {
                 withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) { zipFile.delete() }
             }
+            if (success == null) return@launchLoading
             if (success) {
                 toastSuccess(R.string.toast_success)
                 _viewModelEvent.send(BackupViewModelEvent.RestoreSuccess)
@@ -151,7 +165,8 @@ class BackupViewModel(application: Application) : BaseViewModel(application) {
                     return@launchLoading
                 }
 
-                if (performRestore(cacheDir, target)) {
+                val restored = performRestore(cacheDir, target) ?: return@launchLoading
+                if (restored) {
                     toastSuccess(R.string.toast_success)
                     _viewModelEvent.send(BackupViewModelEvent.RestoreSuccess)
                 } else {
@@ -179,7 +194,7 @@ class BackupViewModel(application: Application) : BaseViewModel(application) {
             }
         }
 
-    private suspend fun performRestore(cacheDir: File, zipFile: File): Boolean =
+    private suspend fun performRestore(cacheDir: File, zipFile: File): Boolean? =
         withContext(Dispatchers.IO) {
             val backupDir = File(cacheDir, "restore_${System.nanoTime()}")
             try {
@@ -187,13 +202,40 @@ class BackupViewModel(application: Application) : BaseViewModel(application) {
                     return@withContext false
                 }
 
-                val localAccount = MmkvManager.decodeWebDavConfig()
-                val count = MMKV.restoreAllFromDirectory(backupDir.absolutePath)
-                if (count <= 0) return@withContext false
-                localAccount?.let { MmkvManager.encodeWebDavConfig(it) }
+                var expected = completeBackup(backupDir)
+                if (expected <= 0) {
+                    expected = com.v2ray.ang.handler.legacyStoreCount(backupDir)
+                    if (expected <= 0) return@withContext false
+                    if (!confirmPartialRestore()) return@withContext null
+                }
+                val inventory = File(backupDir, "netifay-stores.txt")
+                if (inventory.exists() && !inventory.delete()) return@withContext false
+                val oldSubscriptions = MmkvManager.decodeSubsList().toSet()
+                if (!MmkvManager.restoreWithRollback(backupDir, expected)) return@withContext false
+                // The data has committed. Scheduling failure must not report a failed restore.
                 SettingsChangeManager.makeSetupGroupTab()
                 SettingsChangeManager.makeRestartService()
+                try {
+                    (oldSubscriptions + MmkvManager.decodeSubsList()).forEach { id ->
+                        try {
+                            if (MmkvManager.decodeSubscription(id) == null)
+                                com.v2ray.ang.handler.SubscriptionUpdater.cancelOne(subId = id)
+                            else com.v2ray.ang.handler.SubscriptionUpdater.syncOne(subId = id)
+                        } catch (failure: Exception) {
+                            LogUtil.e(AppConfig.TAG, "Restore scheduling failed for $id", failure)
+                            toastError(R.string.net_sub_failed)
+                        }
+                    }
+                } catch (failure: Exception) {
+                    LogUtil.e(AppConfig.TAG, "Unable to enumerate restored subscriptions", failure)
+                    toastError(R.string.net_sub_failed)
+                }
                 true
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                LogUtil.e(AppConfig.TAG, "Unable to restore backup", failure)
+                false
             } finally {
                 backupDir.deleteRecursively()
             }

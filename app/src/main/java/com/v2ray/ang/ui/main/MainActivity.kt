@@ -24,7 +24,6 @@ import com.v2ray.ang.handler.AngConfigManager
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsChangeManager
 import com.v2ray.ang.handler.SettingsManager
-import com.v2ray.ang.ui.AboutActivity
 import com.v2ray.ang.ui.backup.BackupActivity
 import com.v2ray.ang.ui.base.HelperBaseComponentActivity
 import com.v2ray.ang.ui.logcat.LogcatActivity
@@ -113,13 +112,12 @@ class MainActivity : HelperBaseComponentActivity() {
             if (action != ProfileEditorResult.ACTION_SAVED &&
                 action != ProfileEditorResult.ACTION_DELETED
             ) return@registerForActivityResult
-            val restartService = data.getBooleanExtra(
-                ProfileEditorResult.EXTRA_RESTART_SERVICE, false
-            )
-            val selectedProfileSaved = action == ProfileEditorResult.ACTION_SAVED &&
-                    data.getStringExtra(ProfileEditorResult.EXTRA_GUID) == mainViewModel.uiState.value.selectedGuid
+            val saved = data.getStringExtra(ProfileEditorResult.EXTRA_GUID)
             mainViewModel.onAction(MainAction.RefreshGroups)
-            if (restartService || selectedProfileSaved) LauncherManager.restartService(this)
+            if (action == ProfileEditorResult.ACTION_SAVED && !saved.isNullOrBlank()) {
+                // Check the currently running profile in the daemon at dispatch time.
+                com.v2ray.ang.helper.MessageHelper.sendMsg2Service(this, AppConfig.MSG_STATE_RESTART, saved)
+            }
         }
 
     private val settingsActivityLauncher =
@@ -135,6 +133,7 @@ class MainActivity : HelperBaseComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         updateInstaller.observe()
+        drawerUpdates.resumePendingDownload()
         mainViewModel.onAction(MainAction.Initialize)
         if (savedInstanceState == null) revealExisting(intent)
 
@@ -225,7 +224,19 @@ class MainActivity : HelperBaseComponentActivity() {
             MainDestination.Logcat -> Intent(this, LogcatActivity::class.java)
             MainDestination.CheckUpdate -> return drawerUpdates.startDrawerUpdate()
             MainDestination.BackupRestore -> Intent(this, BackupActivity::class.java)
-            MainDestination.About -> Intent(this, AboutActivity::class.java)
+            MainDestination.ShareApp -> {
+                val share = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, getString(R.string.app_name))
+                    putExtra(Intent.EXTRA_TEXT, "NetiFay\n${AppConfig.NETIFAY_PROJECT_URL}")
+                }
+                try {
+                    startActivity(Intent.createChooser(share, getString(R.string.net_share_app)))
+                } catch (_: android.content.ActivityNotFoundException) {
+                    toastError(R.string.toast_failure)
+                }
+                return
+            }
             MainDestination.Store -> {
                 Utils.openUri(this, AppConfig.NETIFAY_STORE_URL)
                 return
@@ -258,9 +269,9 @@ class MainActivity : HelperBaseComponentActivity() {
             startV2Ray(fromHome)
             return
         }
-        if (MmkvManager.decodeSettingsBool(AppConfig.PREF_PER_APP_PROXY) &&
-            !MmkvManager.decodeSettingsBool(AppConfig.PREF_BYPASS_APPS) &&
-            MmkvManager.decodeSettingsStringSet(AppConfig.PREF_PER_APP_PROXY_SET).orEmpty()
+        val appScope = MmkvManager.appScope()
+        if (appScope.enabled && !appScope.bypass &&
+            appScope.packages
                 .none { it.isNotBlank() && it != packageName }
         ) {
             toastError(R.string.net_vpn_apps)
@@ -285,8 +296,8 @@ class MainActivity : HelperBaseComponentActivity() {
     }
 
     private fun startV2Ray(fromHome: Boolean) {
-        if ((!fromHome || !mainViewModel.automatic.value) && mainViewModel.uiState.value.selectedGuid.isNullOrEmpty()) {
-            toast(R.string.title_file_chooser)
+        if ((!fromHome || mainViewModel.connectionMode.value == ConnectionMode.MANUAL) && mainViewModel.uiState.value.selectedGuid.isNullOrEmpty()) {
+            toast(R.string.home_pick_config_hint)
             return
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN &&
@@ -319,10 +330,12 @@ class MainActivity : HelperBaseComponentActivity() {
     }
 
     private fun importQRcode() {
-        launchQRCodeScanner { scanResult ->
-            if (scanResult != null) {
-                mainViewModel.onAction(MainAction.ImportBatchConfig(scanResult))
-            }
+        launchQRCodeScanner()
+    }
+
+    override fun onQrScanned(scanResult: String?) {
+        if (scanResult != null) {
+            mainViewModel.onAction(MainAction.ImportBatchConfig(scanResult))
         }
     }
 
@@ -341,10 +354,12 @@ class MainActivity : HelperBaseComponentActivity() {
     }
 
     private fun importConfigLocal() {
-        launchFileChooser { uri ->
-            if (uri == null) return@launchFileChooser
-            mainViewModel.importLocal(uri)
-        }
+        launchFileChooser()
+    }
+
+    override fun onFilePicked(uri: android.net.Uri?) {
+        if (uri == null) return
+        mainViewModel.importLocal(uri)
     }
 
     private fun editServer(guid: String, profile: ProfileItem) {
@@ -364,7 +379,7 @@ class MainActivity : HelperBaseComponentActivity() {
         }
         val intent = Intent(this, activityClass).apply {
             putExtra("guid", guid)
-            putExtra("isRunning", mainViewModel.uiState.value.isRunning)
+            putExtra("isRunning", mainViewModel.uiState.value.isRunning && guid == mainViewModel.uiState.value.selectedGuid)
             putExtra("createConfigType", profile.configType.value)
             putExtra("subscriptionId", profile.subscriptionId)
         }

@@ -39,7 +39,7 @@ object TrafficMonitor {
      * @param proxyUp/proxyDown bytes moved through proxy outbounds during the last tick
      * @param sessionUp/sessionDown bytes accumulated since the current session started
      * @param upSpeed/downSpeed bytes per second over the last tick (proxy + direct)
-     * @param connectedSince epoch millis the session started, or 0 when not connected
+     * @param connectedSince elapsed realtime millis the session started, or 0 when not connected
      */
     data class Snapshot(
         val proxyUp: Long = 0L,
@@ -85,11 +85,12 @@ object TrafficMonitor {
      *
      * @param context any context from the daemon process; used to push ticks to the UI process.
      */
+    @Synchronized
     fun start(context: Context) {
         if (job != null) return
 
         appContext = context.applicationContext
-        lastQueryTime = System.currentTimeMillis()
+        lastQueryTime = android.os.SystemClock.elapsedRealtime()
         connectedSince = lastQueryTime
         sessionUp = 0L
         sessionDown = 0L
@@ -99,13 +100,21 @@ object TrafficMonitor {
 
         job = CoroutineScope(Dispatchers.IO).launch {
             while (isActive) {
-                delay(POLL_INTERVAL_MS)
-                pollOnce()
+                val fast = uiSubscribed || runCatching { MmkvManager.decodeSettingsBool(AppConfig.PREF_SPEED_ENABLED) }.getOrDefault(false)
+                delay(if (fast) POLL_INTERVAL_MS else 5000L)
+                try {
+                    pollOnce(coroutineContext[Job]!!)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    com.v2ray.ang.util.LogUtil.e(AppConfig.TAG, "Traffic polling failed", e)
+                }
             }
         }
     }
 
     /** Stops polling and clears the session counters. */
+    @Synchronized
     fun stop() {
         job?.cancel()
         job = null
@@ -158,10 +167,16 @@ object TrafficMonitor {
         MessageHelper.sendMsg2UI(ctx, AppConfig.MSG_STATE_TRAFFIC, tick)
     }
 
-    private fun pollOnce() {
-        if (!CoreServiceManager.isRunning()) return
+    private fun pollOnce(owner: Job) {
+        val stats = CoreServiceManager.queryAllOutboundTrafficStats()
+        publish(owner, stats)
+    }
 
-        val now = System.currentTimeMillis()
+    @Synchronized
+    private fun publish(owner: Job, stats: List<com.v2ray.ang.dto.OutboundTrafficStat>) {
+        if (job !== owner || !owner.isActive) return
+
+        val now = android.os.SystemClock.elapsedRealtime()
         val elapsed = (now - lastQueryTime).coerceAtLeast(1L) / 1000.0
         lastQueryTime = now
 
@@ -170,7 +185,7 @@ object TrafficMonitor {
         var directUp = 0L
         var directDown = 0L
 
-        CoreServiceManager.queryAllOutboundTrafficStats().forEach { stat ->
+        stats.forEach { stat ->
             when {
                 stat.tag == AppConfig.TAG_DIRECT -> when (stat.direction) {
                     AppConfig.UPLINK -> directUp += stat.value

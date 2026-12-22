@@ -52,7 +52,7 @@ object SettingsManager {
         val exist = MmkvManager.decodeRoutingRulesets()
         if (exist == null) {
             val rulesetList = getPresetRoutingRulesets(context)
-            MmkvManager.encodeRoutingRulesets(rulesetList)
+            MmkvManager.encodeRoutingRulesets(rulesetList, notify = false)
         }
     }
 
@@ -205,6 +205,9 @@ object SettingsManager {
      * @param remarks The remarks of the server.
      * @return The ProfileItem.
      */
+    internal fun indexedProfiles(): Map<String, ProfileItem> =
+        decodeAllServerList().mapNotNull { id -> decodeServerConfig(id)?.let { id to it } }.toMap()
+
     internal fun chainCandidates(): List<ProfileItem> =
         decodeAllServerList().distinct().mapNotNull { decodeServerConfig(it) }
 

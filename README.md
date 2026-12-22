@@ -5,13 +5,13 @@
 # نتیفای , NetiFay | کلاینت ویتوری فارسی V2Ray برای اندروید
 
 <p align="center">
-  <a href="https://github.com/NETplusiran/NetiFay-Android/releases/download/v1.0.0/NetiFay_1.0.0_universal.apk"><img src="https://img.shields.io/badge/Download-Universal-007E65?style=for-the-badge&amp;logo=android&amp;logoColor=white&amp;labelColor=132B49" alt="دانلود مستقیم Universal"></a>
-  <a href="https://github.com/NETplusiran/NetiFay-Android/releases/download/v1.0.0/NetiFay_1.0.0_arm64-v8a.apk"><img src="https://img.shields.io/badge/Download-ARM64-075EE5?style=for-the-badge&amp;logo=android&amp;logoColor=white&amp;labelColor=132B49" alt="دانلود مستقیم ARM64"></a>
+  <a href="https://github.com/NETplusiran/NetiFay-Android/releases/download/v1.0.1/NetiFay_1.0.1_universal.apk"><img src="https://img.shields.io/badge/Download-Universal-007E65?style=for-the-badge&amp;logo=android&amp;logoColor=white&amp;labelColor=132B49" alt="دانلود مستقیم Universal"></a>
+  <a href="https://github.com/NETplusiran/NetiFay-Android/releases/download/v1.0.1/NetiFay_1.0.1_arm64-v8a.apk"><img src="https://img.shields.io/badge/Download-ARM64-075EE5?style=for-the-badge&amp;logo=android&amp;logoColor=white&amp;labelColor=132B49" alt="دانلود مستقیم ARM64"></a>
 </p>
 <p align="center">
-  <a href="https://github.com/NETplusiran/NetiFay-Android/releases/download/v1.0.0/NetiFay_1.0.0_armeabi-v7a.apk"><img src="https://img.shields.io/badge/Download-ARMv7-23549C?style=for-the-badge&amp;logo=android&amp;logoColor=white&amp;labelColor=132B49" alt="دانلود مستقیم ARMv7"></a>
-  <a href="https://github.com/NETplusiran/NetiFay-Android/releases/download/v1.0.0/NetiFay_1.0.0_x86.apk"><img src="https://img.shields.io/badge/Download-x86-23549C?style=for-the-badge&amp;logo=android&amp;logoColor=white&amp;labelColor=132B49" alt="دانلود مستقیم x86"></a>
-  <a href="https://github.com/NETplusiran/NetiFay-Android/releases/download/v1.0.0/NetiFay_1.0.0_x86_64.apk"><img src="https://img.shields.io/badge/Download-x86__64-23549C?style=for-the-badge&amp;logo=android&amp;logoColor=white&amp;labelColor=132B49" alt="دانلود مستقیم x86_64"></a>
+  <a href="https://github.com/NETplusiran/NetiFay-Android/releases/download/v1.0.1/NetiFay_1.0.1_armeabi-v7a.apk"><img src="https://img.shields.io/badge/Download-ARMv7-23549C?style=for-the-badge&amp;logo=android&amp;logoColor=white&amp;labelColor=132B49" alt="دانلود مستقیم ARMv7"></a>
+  <a href="https://github.com/NETplusiran/NetiFay-Android/releases/download/v1.0.1/NetiFay_1.0.1_x86.apk"><img src="https://img.shields.io/badge/Download-x86-23549C?style=for-the-badge&amp;logo=android&amp;logoColor=white&amp;labelColor=132B49" alt="دانلود مستقیم x86"></a>
+  <a href="https://github.com/NETplusiran/NetiFay-Android/releases/download/v1.0.1/NetiFay_1.0.1_x86_64.apk"><img src="https://img.shields.io/badge/Download-x86__64-23549C?style=for-the-badge&amp;logo=android&amp;logoColor=white&amp;labelColor=132B49" alt="دانلود مستقیم x86_64"></a>
 </p>
 
 با **نتیفای** می‌توانید کانفیگ‌های دستی و چند اشتراک را یک‌جا مدیریت کنید. برای اتصال، سرور دلخواهتان را انتخاب کنید یا بگذارید برنامه پینگ واقعی همهٔ سرورها را بسنجد و به سروری با کمترین تأخیر وصل شود.
@@ -42,16 +42,16 @@
 
 برای نصب به **اندروید ۷ یا بالاتر** نیاز دارید. اگر نمی‌دانید کدام فایل مناسب گوشی شماست، نسخهٔ عمومی را بگیرید.
 
-| دستگاه | دانلود مستقیم نسخهٔ ۱.۰.۰ |
+| دستگاه | دانلود مستقیم نسخهٔ ۱.۰.۱ |
 | ---: | ---: |
-| بیشتر گوشی‌های جدید | [ARM64](https://github.com/NETplusiran/NetiFay-Android/releases/download/v1.0.0/NetiFay_1.0.0_arm64-v8a.apk) |
-| همهٔ معماری‌های پشتیبانی‌شده | [Universal](https://github.com/NETplusiran/NetiFay-Android/releases/download/v1.0.0/NetiFay_1.0.0_universal.apk) |
-| گوشی‌های قدیمی با پردازندهٔ ۳۲ بیتی ARM | [ARMv7](https://github.com/NETplusiran/NetiFay-Android/releases/download/v1.0.0/NetiFay_1.0.0_armeabi-v7a.apk) |
-| دستگاه‌ها و شبیه‌سازهای سازگار با x86 | [x86](https://github.com/NETplusiran/NetiFay-Android/releases/download/v1.0.0/NetiFay_1.0.0_x86.apk) · [x86_64](https://github.com/NETplusiran/NetiFay-Android/releases/download/v1.0.0/NetiFay_1.0.0_x86_64.apk) |
+| بیشتر گوشی‌های جدید | [ARM64](https://github.com/NETplusiran/NetiFay-Android/releases/download/v1.0.1/NetiFay_1.0.1_arm64-v8a.apk) |
+| همهٔ معماری‌های پشتیبانی‌شده | [Universal](https://github.com/NETplusiran/NetiFay-Android/releases/download/v1.0.1/NetiFay_1.0.1_universal.apk) |
+| گوشی‌های قدیمی با پردازندهٔ ۳۲ بیتی ARM | [ARMv7](https://github.com/NETplusiran/NetiFay-Android/releases/download/v1.0.1/NetiFay_1.0.1_armeabi-v7a.apk) |
+| دستگاه‌ها و شبیه‌سازهای سازگار با x86 | [x86](https://github.com/NETplusiran/NetiFay-Android/releases/download/v1.0.1/NetiFay_1.0.1_x86.apk) · [x86_64](https://github.com/NETplusiran/NetiFay-Android/releases/download/v1.0.1/NetiFay_1.0.1_x86_64.apk) |
 
 ## امکانات نتیفای
 
-- **اتصال دستی و خودکار** — در صفحهٔ اصلی بین دو حالت جابه‌جا شوید. دکمهٔ اتصال صفحهٔ سرورها همیشه به کانفیگ انتخاب‌شده وصل می‌شود.
+- **سه حالت اتصال** — در صفحهٔ اصلی «دستی»، «سریع» یا «بهینه» را انتخاب کنید. دکمهٔ اتصال صفحهٔ سرورها همیشه به کانفیگ انتخاب‌شده وصل می‌شود.
 - **تست پینگ واقعی** — با آیکن پینگ روی سربرگ، کل گروه را بررسی کنید. برای تست یک کانفیگ، منوی سه‌نقطهٔ آن را باز کنید.
 - **مدیریت چند اشتراک** — سرورهای هر اشتراک را جداگانه ببینید و به‌روز کنید. اگر ارائه‌دهنده اطلاعات مصرف را بفرستد، حجم و زمان باقی‌مانده را هم در صفحهٔ اصلی می‌بینید.
 - **مسیریابی و انتخاب برنامه‌ها** — تعیین کنید کدام برنامه‌ها از اتصال VPN استفاده کنند.
@@ -64,16 +64,16 @@
 
 ۱. از صفحهٔ **سرورها** روی «+» بزنید و لینک اشتراک یا کانفیگ معتبرتان را وارد کنید. می‌توانید کد QR را هم اسکن کنید. برنامه سرور پیش‌فرض ندارد.
 
-۲. یک سرور انتخاب کنید یا در صفحهٔ اصلی **حالت اتصال** را از «دستی» به «خودکار» تغییر دهید.
+۲. یک سرور انتخاب کنید یا در صفحهٔ اصلی **حالت اتصال** را به «سریع» یا «بهینه» تغییر دهید.
 
 ۳. دکمهٔ اتصال را بزنید و در اولین اتصال، درخواست VPN اندروید را بررسی و تأیید کنید.
 
 ## سؤالات متداول
 
 <details dir="rtl" align="right">
-<summary dir="rtl"><strong>حالت خودکار چطور سرور را انتخاب می‌کند؟</strong></summary>
+<summary dir="rtl"><strong>تفاوت حالت‌های دستی، سریع و بهینه چیست؟</strong></summary>
 
-نتیفای سرورهای دستی و همهٔ اشتراک‌ها را با هم مقایسه می‌کند. اگر بهترین پینگ معتبر ۵۰۰ میلی‌ثانیه یا کمتر باشد، مستقیماً به همان سرور وصل می‌شود. در صورت تأخیر بالاتر یا نبود پاسخ، اشتراک‌های فعال را یک بار به‌روز می‌کند. اگر دست‌کم یک به‌روزرسانی موفق باشد، دوباره پینگ می‌گیرد. اگر همهٔ به‌روزرسانی‌ها ناموفق باشند، بهترین سرور پاسخ‌دادهٔ قبلی را در صورت موجود بودن انتخاب می‌کند.
+در حالت دستی، سرور را خودتان انتخاب می‌کنید. حالت سریع با اولین پاسخ معتبر زیر ۲۰۰ میلی‌ثانیه برای اتصال اقدام می‌کند. حالت بهینه منتظر پایان تست همهٔ سرورها می‌ماند و کمترین تأخیر واقعی را انتخاب می‌کند. اگر تست در مهلت ۶۰ ثانیه‌ای کامل نشود، می‌توانید دوباره تلاش کنید یا سرور را دستی انتخاب کنید.
 
 </details>
 
@@ -87,7 +87,7 @@
 <details dir="rtl" align="right">
 <summary dir="rtl"><strong>بررسی فایل نصب و امضای برنامه</strong></summary>
 
-[فهرست هش فایل‌های نسخهٔ ۱.۰.۰](https://github.com/NETplusiran/NetiFay-Android/releases/download/v1.0.0/SHA256SUMS.txt)
+[فهرست هش فایل‌های نسخهٔ ۱.۰.۱](https://github.com/NETplusiran/NetiFay-Android/releases/download/v1.0.1/SHA256SUMS.txt)
 
 اثر انگشت SHA-256 گواهی امضای برنامه
 

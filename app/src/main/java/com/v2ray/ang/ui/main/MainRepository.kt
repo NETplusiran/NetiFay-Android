@@ -50,7 +50,11 @@ class MainRepository(
             val safeIntent = intent ?: return
             val requestId = safeIntent.getStringExtra(MessageHelper.EXTRA_REQUEST_ID).orEmpty()
             val event = when (safeIntent.getIntExtra("key", 0)) {
+                AppConfig.MSG_SUB_FAILURE -> MainServiceEvent.SubscriptionFailed
                 AppConfig.MSG_SUB_UPDATED -> MainServiceEvent.SubscriptionsChanged
+                AppConfig.MSG_STOP_UNCONFIRMED -> MainServiceEvent.StopUnconfirmed
+                AppConfig.MSG_RECOVERING -> MainServiceEvent.Recovering
+                AppConfig.MSG_TUNNEL_STALLED -> MainServiceEvent.TunnelStalled
                 AppConfig.MSG_STATE_RUNNING -> MainServiceEvent.StateRunning
                 AppConfig.MSG_STATE_NOT_RUNNING -> MainServiceEvent.StateNotRunning
                 AppConfig.MSG_STATE_TRAFFIC -> safeIntent
@@ -75,7 +79,7 @@ class MainRepository(
                 )
 
                 AppConfig.MSG_MEASURE_CONFIG_FINISH -> MainServiceEvent.MeasureConfigFinish(
-                    requestId
+                    requestId, safeIntent.getStringExtra("content") == "incomplete"
                 )
                 AppConfig.MSG_MEASURE_CONFIG_CANCEL -> MainServiceEvent.MeasureConfigCancelled(requestId)
 
@@ -203,8 +207,10 @@ class MainRepository(
     override fun updateConfigViaSubAll(): SubscriptionUpdateResult =
         AngConfigManager.updateConfigViaSubAll()
 
-    override fun updateConfigViaSub(subscriptionCache: SubscriptionCache): SubscriptionUpdateResult =
-        AngConfigManager.updateConfigViaSub(subscriptionCache)
+    override fun updateConfigViaSub(subscriptionCache: SubscriptionCache, onCall: (okhttp3.Call) -> Unit, active: () -> Boolean): SubscriptionUpdateResult =
+        AngConfigManager.updateConfigViaSub(subscriptionCache, onCall, active).also {
+            if (it.successCount > 0) com.v2ray.ang.handler.SubscriptionUpdater.rescheduleUpdated(subscriptionCache.guid)
+        }
 
     override fun shareNonCustomConfigsToClipboard(guids: List<String>): Int =
         AngConfigManager.shareNonCustomConfigsToClipboard(app, guids)

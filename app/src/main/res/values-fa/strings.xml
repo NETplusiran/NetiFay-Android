@@ -636,7 +636,9 @@
     <string name="net_drawer_channel">کانال ما</string>
     <string name="net_drawer_bot">ربات دریافت سرور</string>
     <string name="net_drawer_project">گیت‌هاب پروژه</string>
-    <string name="net_drawer_about">دربارهٔ ما</string>
+    <string name="net_share_app">اشتراک‌گذاری برنامه</string>
+    <string name="net_camera_failed">دوربین در دسترس نیست. دوباره تلاش کنید یا تصویر کد QR را انتخاب کنید.</string>
+    <string name="net_asset_summary">%1$d فایل به‌روز شد. دانلود %2$d فایل زیر ناموفق بود</string>
     <string name="net_drawer_help">راهنما</string>
     <string name="net_apk_invalid">نصب متوقف شد. شناسه، نسخه یا امضای فایل با برنامه سازگار نیست.</string>
     <string name="net_apk_failed">دانلود ناموفق بود. اتصال اینترنت و فضای خالی دستگاه را بررسی کنید و دوباره تلاش کنید.</string>
@@ -663,10 +665,20 @@
     <string name="net_mode_label">حالت اتصال</string>
     <string name="net_mode_auto">خودکار</string>
     <string name="net_mode_manual">دستی</string>
-    <string name="net_mode_fastest">خودکار · کمترین تأخیر واقعی</string>
+    <string name="net_mode_fastest">خودکار · اتصال سریع</string>
     <string name="net_finding_server">در حال جستجوی سرور</string>
     <string name="net_mode_pick">دستی · انتخاب توسط شما</string>
     <string name="net_no_responsive_server">هیچ سروری پاسخ نداد. دوباره تلاش کنید.</string>
     <string name="net_group_ping_all">تست پینگ جامع گروه</string>
     <string name="net_auto_cached_sub">به‌روزرسانی انجام نشد. سریع‌ترین سرور ذخیره‌شده انتخاب شد.</string>
+    <string name="net_mode_quick">سریع</string>
+    <string name="net_mode_optimal">بهینه</string>
+    <string name="net_mode_quick_option">سریع · پینگ مناسب</string>
+    <string name="net_mode_optimal_option">بهینه · کمترین تأخیر واقعی</string>
+    <string name="net_sub_enabled_count">%1$d اشتراک فعال از %2$d</string>
+    <string name="net_sub_scheduled_count">به‌روزرسانی خودکار برای %1$d اشتراک</string>
+    <string name="net_sub_update_all">به‌روزرسانی همه</string>
+    <string name="net_sub_last_sync">آخرین به‌روزرسانی · %1$s</string>
+    <string name="net_sub_never">هنوز به‌روز نشده</string>
+    <string name="net_sub_drag">برای جابه‌جایی نگه دارید و بکشید</string>
 </resources>

@@ -105,8 +105,10 @@ class RoutingSettingActivity : HelperBaseComponentActivity() {
                 startActivity(Intent(this, RoutingEditActivity::class.java).putExtra("position", position))
             },
             onDomainStrategySelected = { value ->
-                MmkvManager.encodeSettings(AppConfig.PREF_ROUTING_DOMAIN_STRATEGY, value)
-                domainStrategyState.value = value
+                if (MmkvManager.encodeSettings(AppConfig.PREF_ROUTING_DOMAIN_STRATEGY, value)) {
+                    com.v2ray.ang.handler.SettingsChangeManager.routingChanged()
+                    domainStrategyState.value = value
+                } else toastError(R.string.toast_failure)
             },
             onImportPredefined = { type -> importPredefined(type) },
             onImportClipboard = { importFromClipboard() },
@@ -135,6 +137,7 @@ class RoutingSettingActivity : HelperBaseComponentActivity() {
                 }
             } catch (e: Exception) {
                 LogUtil.e(AppConfig.TAG, "Failed to import predefined ruleset", e)
+                withContext(Dispatchers.Main) { toastError(R.string.toast_failure) }
             }
         }
     }
@@ -160,17 +163,19 @@ class RoutingSettingActivity : HelperBaseComponentActivity() {
     }
 
     private fun importQRcode() {
-        launchQRCodeScanner { scanResult ->
-            if (scanResult != null) {
-                lifecycleScope.launch(Dispatchers.IO) {
-                    val result = SettingsManager.resetRoutingRulesets(scanResult)
-                    withContext(Dispatchers.Main) {
-                        if (result) {
-                            viewModel.reload()
-                            toastSuccess(R.string.toast_success)
-                        } else {
-                            toastError(R.string.toast_failure)
-                        }
+        launchQRCodeScanner()
+    }
+
+    override fun onQrScanned(scanResult: String?) {
+        if (scanResult != null) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                val result = SettingsManager.resetRoutingRulesets(scanResult)
+                withContext(Dispatchers.Main) {
+                    if (result) {
+                        viewModel.reload()
+                        toastSuccess(R.string.toast_success)
+                    } else {
+                        toastError(R.string.toast_failure)
                     }
                 }
             }

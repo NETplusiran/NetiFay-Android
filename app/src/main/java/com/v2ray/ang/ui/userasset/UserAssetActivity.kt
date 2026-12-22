@@ -84,6 +84,7 @@ class UserAssetActivity : HelperBaseComponentActivity() {
 
     private val viewModel: UserAssetViewModel by viewModels()
     private val extDir by lazy { File(Utils.userAssetPath(this)) }
+    private val downloadReport = MutableStateFlow<String?>(null)
     private val isLoadingState = MutableStateFlow(false)
     private val geoFilesSourceState = MutableStateFlow("")
 
@@ -97,6 +98,23 @@ class UserAssetActivity : HelperBaseComponentActivity() {
         val isLoading by isLoadingState.collectAsStateWithLifecycle()
         val geoFilesSource by geoFilesSourceState.collectAsStateWithLifecycle()
         val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+        val report by downloadReport.collectAsStateWithLifecycle()
+        report?.let { message ->
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { downloadReport.value = null },
+                text = {
+                    androidx.compose.foundation.lazy.LazyColumn {
+                        val lines = message.lines()
+                        items(lines.size) { androidx.compose.material3.Text(lines[it]) }
+                    }
+                },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(onClick = { downloadReport.value = null }) {
+                        androidx.compose.material3.Text(getString(android.R.string.ok))
+                    }
+                }
+            )
+        }
         UserAssetScreen(
             uiState = uiState,
             isLoading = isLoading,
@@ -133,29 +151,31 @@ class UserAssetActivity : HelperBaseComponentActivity() {
     }
 
     private fun showFileChooser() {
-        launchFileChooser { uri ->
-            if (uri == null) {
-                return@launchFileChooser
-            }
+        launchFileChooser()
+    }
 
-            val assetId = Utils.getUuid()
-            runCatching {
-                val assetItem = AssetUrlItem(
-                    getCursorName(uri) ?: uri.toString(),
-                    "file"
-                )
+    override fun onFilePicked(uri: android.net.Uri?) {
+        if (uri == null) {
+            return
+        }
 
-                val assetList = MmkvManager.decodeAssetUrls()
-                if (assetList.any { it.assetUrl.remarks == assetItem.remarks && it.guid != assetId }) {
-                    toast(R.string.msg_remark_is_duplicate)
-                } else {
-                    MmkvManager.encodeAsset(assetId, assetItem)
-                    copyFile(uri)
-                }
-            }.onFailure {
-                toastError(R.string.toast_asset_copy_failed)
-                MmkvManager.removeAssetUrl(assetId)
+        val assetId = Utils.getUuid()
+        runCatching {
+            val assetItem = AssetUrlItem(
+                getCursorName(uri) ?: uri.toString(),
+                "file"
+            )
+
+            val assetList = MmkvManager.decodeAssetUrls()
+            if (assetList.any { it.assetUrl.remarks == assetItem.remarks && it.guid != assetId }) {
+                toast(R.string.msg_remark_is_duplicate)
+            } else {
+                MmkvManager.encodeAsset(assetId, assetItem)
+                copyFile(uri)
             }
+        }.onFailure {
+            toastError(R.string.toast_asset_copy_failed)
+            MmkvManager.removeAssetUrl(assetId)
         }
     }
 
@@ -184,12 +204,14 @@ class UserAssetActivity : HelperBaseComponentActivity() {
     }
 
     private fun importAssetFromQRcode(): Boolean {
-        launchQRCodeScanner { scanResult ->
-            if (scanResult != null) {
-                importAsset(scanResult)
-            }
-        }
+        launchQRCodeScanner()
         return true
+    }
+
+    override fun onQrScanned(scanResult: String?) {
+        if (scanResult != null) {
+            importAsset(scanResult)
+        }
     }
 
     private fun importAsset(url: String?): Boolean {
@@ -221,7 +243,10 @@ class UserAssetActivity : HelperBaseComponentActivity() {
             val result = withContext(Dispatchers.IO) {
                 viewModel.downloadGeoFiles(extDir, httpPort, proxyUsername, proxyPassword)
             }
-            if (result.successCount > 0) {
+            if (result.failureCount > 0) {
+                downloadReport.value = getString(R.string.net_asset_summary, result.successCount, result.failureCount) +
+                    "\n" + result.failedAssets.joinToString("\n")
+            } else if (result.successCount > 0) {
                 toast(
                     resources.getQuantityString(
                         R.plurals.title_update_asset_count,

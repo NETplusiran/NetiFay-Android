@@ -49,15 +49,18 @@ object CoreServiceManager {
 
     private val coreController: CoreController = CoreNativeManager.newCoreController(CoreCallback())
     private val mMsgReceive = ReceiveMessageHandler()
+    @Volatile private var activeGuid: String? = null
     private var currentConfig: ProfileItem? = null
     private var processFinder: XrayProcessFinder? = null
     private var browserDialer: IDialerService? = null
     @Volatile private var networkMonitor: NetworkMonitor? = null
     private val gate = StopGate()
     @Volatile private var connected = false
+    @Volatile private var recovering = false
 
     internal fun reportReady(service: Service) {
         if (service !== getService() || gate.stopping || !isRunning()) return
+        recovering = false
         connected = true
         MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_SUCCESS, "")
     }
@@ -66,8 +69,9 @@ object CoreServiceManager {
     private var shutdownJob: kotlinx.coroutines.Job? = null
 
     fun deferStartIfStopping(service: Service): Boolean {
-        if (!gate.stopping) return false
+        if (!gate.stopping && !gate.stopUnconfirmed) return false
         gate.requestRestart(true)
+        if (!gate.stopping) serviceControl?.get()?.stopService()
         if (service !== getService()) service.stopSelf()
         return true
     }
@@ -81,7 +85,7 @@ object CoreServiceManager {
 
     var serviceControl: SoftReference<ServiceControl>? = null
         set(value) {
-            if (value != null && gate.stopping) return
+            if (value != null && (gate.stopping || gate.stopUnconfirmed)) return
             field = value
             if (value == null) return
             val service = value.get()?.getService()
@@ -97,6 +101,9 @@ object CoreServiceManager {
      * @return True if the service is running, false otherwise.
      */
     fun isRunning() = coreController.isRunning
+
+    // Quick settings and widgets run inside the daemon. A recovering session can still be stopped.
+    fun hasSession() = recovering || gate.stopUnconfirmed || isReloading || isRunning()
 
     /**
      * Gets the name of the currently running server.
@@ -160,6 +167,7 @@ object CoreServiceManager {
             error(result.errorMessage.ifBlank { "Failed to get V2Ray config" })
         }
 
+        activeGuid = guid
         currentConfig = config
         var tunFd = vpnInterface?.fd ?: 0
         val dialerMode = BrowserDialerMode.from(config.browserDialerMode)
@@ -194,7 +202,12 @@ object CoreServiceManager {
             }
 
             BrowserDialerMode.WEBVIEW -> {
-                browserDialer = DialerWebviewService()
+                browserDialer = DialerWebviewService {
+                    if (service === getService() && !gate.stopping) {
+                        MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_FAILURE, "vpn_setup")
+                        serviceControl?.get()?.stopService()
+                    }
+                }
                 browserDialer!!.start(service, dialerAddr)
             }
 
@@ -221,6 +234,7 @@ object CoreServiceManager {
         }
         if (serviceControl?.get() !== owner || !gate.begin()) return
         connected = false
+        recovering = false
         val service = owner.getService()
         val mode = service.javaClass.simpleName
         connectionTestScope.coroutineContext.cancelChildren()
@@ -260,7 +274,7 @@ object CoreServiceManager {
                         shutdownJob = null
                         LogUtil.e(AppConfig.TAG, "$mode teardown: native stop unconfirmed, restart suppressed")
                         TrafficMonitor.stop()
-                        MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_NOT_RUNNING, "")
+                        MessageHelper.sendMsg2UI(service, AppConfig.MSG_STOP_UNCONFIRMED, "")
                         shutdown.complete()
                         return@withContext
                     }
@@ -269,6 +283,7 @@ object CoreServiceManager {
                         LogUtil.e(AppConfig.TAG, "$mode teardown: dialer stop failed", it)
                     }
                     browserDialer = null
+                    activeGuid = null
                     currentConfig = null
                     TrafficMonitor.stop()
                     NotificationManager.cancelNotification()
@@ -307,7 +322,8 @@ object CoreServiceManager {
             },
             onHandover = {
                 synchronized(nativeLock) {
-                    if (monitor === networkMonitor && !gate.stopping && isRunning()) reloadCore(monitor)
+                    if (com.v2ray.ang.service.mayRecover(gate.stopping, monitor === networkMonitor,
+                            isRunning(), recovering)) reloadCore(monitor) else true
                 }
             }
         )
@@ -325,32 +341,31 @@ object CoreServiceManager {
      * @return True if the core is running again.
      */
     private fun reloadCore(monitor: NetworkMonitor): Boolean {
-        if (isReloading) return false
-        val service = getService() ?: return false
-        if (!isRunning()) return false
-
+        val service = getService() ?: return true
+        if (gate.stopping || monitor !== networkMonitor) return true
         return try {
-            val tunFd = currentVpnInterface
-
             isReloading = true
             connectionTestScope.coroutineContext.cancelChildren()
-            LogUtil.i(AppConfig.TAG, "StartCore-Manager: Core reload start...")
-
-            coreController.stopLoop()
-            if (gate.stopping || networkMonitor !== monitor) return false
-            launchCore(service, tunFd, isReload = true)
-
-            LogUtil.i(AppConfig.TAG, "StartCore-Manager: Core reload finished")
-            true
-        } catch (e: Exception) {
-            val message = e.message?.takeUnless { it.isBlank() } ?: e.javaClass.simpleName
-            LogUtil.e(AppConfig.TAG, "StartCore-Manager: Failed to reload core: $message", e)
-            android.os.Handler(android.os.Looper.getMainLooper()).post {
-                if (networkMonitor === monitor && !gate.stopping && getService() === service) {
-                    MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_FAILURE, message)
-                    serviceControl?.get()?.stopService()
-                }
+            val healthy = !recovering && isRunning() && runCatching {
+                coreController.measureDelay(SettingsManager.getDelayTestUrl()) > 0L
+            }.getOrDefault(false)
+            if (gate.stopping || monitor !== networkMonitor) return true
+            if (!healthy || !isRunning()) {
+                if (isRunning()) coreController.stopLoop()
+                if (gate.stopping || monitor !== networkMonitor) return true
+                check(!isRunning()) { "Stop unconfirmed" }
+                launchCore(service, currentVpnInterface, isReload = true)
             }
+            if (!gate.stopping && monitor === networkMonitor) {
+                recovering = false
+                MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_RUNNING, "")
+            }
+            true
+        } catch (failure: Exception) {
+            if (gate.stopping || monitor !== networkMonitor) return true
+            LogUtil.e(AppConfig.TAG, "${service.javaClass.simpleName} handover $activeGuid reload failed", failure)
+            if (!recovering) MessageHelper.sendMsg2UI(service, AppConfig.MSG_RECOVERING, "")
+            recovering = true
             false
         } finally {
             isReloading = false
@@ -363,9 +378,10 @@ object CoreServiceManager {
      */
     fun queryAllOutboundTrafficStats(): List<OutboundTrafficStat> {
         // The stats manager is gone once the core stops, querying it then reaches into freed state.
-        if (!isRunning()) return emptyList()
-
-        val payload = coreController.queryAllOutboundTrafficStats()
+        val payload = synchronized(nativeLock) {
+            if (gate.stopping || isReloading || !isRunning()) return emptyList()
+            coreController.queryAllOutboundTrafficStats()
+        }
 
         val result = ArrayList<OutboundTrafficStat>()
 
@@ -423,7 +439,7 @@ object CoreServiceManager {
             }
 
             ensureActive()
-            val endpoint = if (time >= 0) SpeedtestManager.getRemoteIPInfo() else null
+            val endpoint = if (time > 0) SpeedtestManager.getRemoteIPInfo() else null
             val result = ConnectionTestResult(
                 delayMillis = time,
                 errorMessage = errorStr,
@@ -538,8 +554,18 @@ object CoreServiceManager {
         override fun onReceive(ctx: Context?, intent: Intent?) {
             val serviceControl = serviceControl?.get() ?: return
             when (intent?.getIntExtra("key", 0)) {
+                AppConfig.MSG_QUERY_PROFILE -> {
+                    if (isOrderedBroadcast && connected && !gate.stopping && (isReloading || isRunning()) &&
+                        activeGuid != null && activeGuid == intent.getStringExtra("content")) {
+                        resultCode = Activity.RESULT_OK
+                    }
+                }
                 AppConfig.MSG_REGISTER_CLIENT -> {
-                    if (connected && !gate.stopping && isRunning()) {
+                    if (gate.stopUnconfirmed) {
+                        MessageHelper.sendMsg2UI(serviceControl.getService(), AppConfig.MSG_STOP_UNCONFIRMED, "")
+                    } else if (recovering && !gate.stopping) {
+                        MessageHelper.sendMsg2UI(serviceControl.getService(), AppConfig.MSG_RECOVERING, "")
+                    } else if (connected && !gate.stopping && (isReloading || isRunning())) {
                         MessageHelper.sendMsg2UI(serviceControl.getService(), AppConfig.MSG_STATE_RUNNING, "")
                     } else {
                         MessageHelper.sendMsg2UI(serviceControl.getService(), AppConfig.MSG_STATE_NOT_RUNNING, "")
@@ -565,6 +591,12 @@ object CoreServiceManager {
                 }
 
                 AppConfig.MSG_STATE_RESTART -> {
+                    val edited = intent.getStringExtra("content").orEmpty()
+                    if (edited.isNotBlank() && edited != activeGuid) return
+                    if (!gate.acceptsSettingsRestart()) {
+                        if (isOrderedBroadcast) resultCode = Activity.RESULT_OK
+                        return
+                    }
                     LogUtil.i(AppConfig.TAG, "StartCore-Manager: Restart service")
                     // The UI and daemon run in separate processes, so acknowledge the active
                     // daemon before stopping it instead of relying on possibly stale UI state.

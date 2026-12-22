@@ -8,6 +8,9 @@ import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.SettingsManager
 import com.v2ray.ang.util.LogUtil
 import java.io.File
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 
 /**
  * Manages the tun2socks process that handles VPN traffic
@@ -16,8 +19,11 @@ class TProxyService(
     private val context: Context,
     private val vpnInterface: ParcelFileDescriptor,
     private val isRunningProvider: () -> Boolean,
-    private val restartCallback: () -> Unit
+    private val onTunnelLost: (TProxyService) -> Unit
 ) : Tun2SocksControl {
+    private val lifetime = kotlinx.coroutines.SupervisorJob()
+    private val scope = kotlinx.coroutines.CoroutineScope(lifetime + kotlinx.coroutines.Dispatchers.IO)
+
     companion object {
         @JvmStatic
         @Suppress("FunctionName")
@@ -54,9 +60,45 @@ class TProxyService(
 
         try {
 //            LogUtil.i(AppConfig.TAG, "TProxyStartService...")
-            TProxyStartService(configFile.absolutePath, vpnInterface.fd)
+            check(TProxyStartService(configFile.absolutePath, vpnInterface.fd)) { "HEV startup failed" }
+            scope.launch {
+                var misses = 0
+                val progress = TunnelProgress()
+                var warned = false
+                while (isActive && isRunningProvider()) {
+                    kotlinx.coroutines.delay(10000L)
+                    val alive = try {
+                        synchronized(this@TProxyService) {
+                            if (!isActive || !isRunningProvider()) return@launch
+                            val running = TProxyIsRunning()
+                            if (running) {
+                                val stalled = runCatching { TProxyGetStats()?.let(progress::stalled) }.getOrNull() == true
+                                if (stalled && !warned) {
+                                    com.v2ray.ang.helper.MessageHelper.sendMsg2UI(context, AppConfig.MSG_TUNNEL_STALLED, "")
+                                }
+                                warned = stalled
+                            }
+                            running
+                        }
+                    } catch (e: UnsatisfiedLinkError) {
+                        LogUtil.e(AppConfig.TAG, "VPN HEV health check unavailable", e)
+                        false
+                    } catch (e: Exception) {
+                        LogUtil.e(AppConfig.TAG, "VPN HEV health check failed", e)
+                        false
+                    }
+                    misses = if (alive) 0 else misses + 1
+                    if (misses >= 2) {
+                        withContext(kotlinx.coroutines.Dispatchers.Main) { onTunnelLost(this@TProxyService) }
+                        return@launch
+                    }
+                }
+            }
+        } catch (e: LinkageError) {
+            throw IllegalStateException("HEV start unavailable", e)
         } catch (e: Exception) {
-            LogUtil.e(AppConfig.TAG, "HevSocks5Tunnel exception: ${e.message}")
+            LogUtil.e(AppConfig.TAG, "VPN HEV setup failed", e)
+            throw e
         }
     }
 
@@ -103,10 +145,14 @@ class TProxyService(
     /**
      * Stops the tun2socks process
      */
+    @Synchronized
     override fun stopTun2Socks() {
+        lifetime.cancel()
         try {
             LogUtil.i(AppConfig.TAG, "TProxyStopService...")
             TProxyStopService()
+        } catch (e: LinkageError) {
+            LogUtil.e(AppConfig.TAG, "VPN HEV stop unavailable", e)
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Failed to stop hev-socks5-tunnel", e)
         }

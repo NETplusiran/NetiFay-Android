@@ -16,38 +16,34 @@ import com.v2ray.ang.util.LogUtil
  * Helper for choosing and creating files using Android Storage Access Framework.
  * Supports both file selection (ACTION_GET_CONTENT) and file creation (CreateDocument).
  */
-class FileChooserHelper(private val activity: ComponentActivity) {
-    private var fileChooserCallback: ((Uri?) -> Unit)? = null
-    private var documentCreateCallback: ((Uri?) -> Unit)? = null
-
+class FileChooserHelper(
+    private val activity: ComponentActivity,
+    private val onFile: (Uri?) -> Unit,
+    private val onDocument: (Uri?) -> Unit
+) {
     private val fileChooserLauncher: ActivityResultLauncher<Intent> =
         activity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             val uri = result.data?.data
             if (result.resultCode == Activity.RESULT_OK && uri != null) {
-                fileChooserCallback?.invoke(uri)
+                onFile(uri)
             } else {
-                fileChooserCallback?.invoke(null)
+                onFile(null)
             }
-            fileChooserCallback = null
         }
 
     private val documentCreateLauncher: ActivityResultLauncher<String> =
         activity.registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
-            documentCreateCallback?.invoke(uri)
-            documentCreateCallback = null
+            onDocument(uri)
         }
 
     /**
      * Launch file chooser with ACTION_GET_CONTENT intent to select an existing file.
      *
      * @param mimeType MIME type filter for files
-     * @param onResult Callback invoked with the selected file URI (null if cancelled)
      */
     fun launch(
-        mimeType: String = "*/*",
-        onResult: (Uri?) -> Unit
+        mimeType: String = "*/*"
     ) {
-        fileChooserCallback = onResult
 
         val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
             type = mimeType
@@ -61,8 +57,7 @@ class FileChooserHelper(private val activity: ComponentActivity) {
         } catch (ex: ActivityNotFoundException) {
             LogUtil.e(AppConfig.TAG, "File chooser activity not found", ex)
             activity.toast(R.string.toast_require_file_manager)
-            fileChooserCallback?.invoke(null)
-            fileChooserCallback = null
+            onFile(null)
         }
     }
 
@@ -70,20 +65,16 @@ class FileChooserHelper(private val activity: ComponentActivity) {
      * Launch document creator to create a new file at user-selected location.
      *
      * @param fileName Default file name for the new document
-     * @param onResult Callback invoked with the created file URI (null if cancelled)
      */
     fun createDocument(
-        fileName: String,
-        onResult: (Uri?) -> Unit
+        fileName: String
     ) {
-        documentCreateCallback = onResult
         try {
             documentCreateLauncher.launch(fileName)
         } catch (ex: ActivityNotFoundException) {
             LogUtil.e(AppConfig.TAG, "Document creator activity not found", ex)
             activity.toast(R.string.toast_require_file_manager)
-            documentCreateCallback?.invoke(null)
-            documentCreateCallback = null
+            onDocument(null)
         }
     }
 }

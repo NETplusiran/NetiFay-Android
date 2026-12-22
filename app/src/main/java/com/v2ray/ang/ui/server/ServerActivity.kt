@@ -41,6 +41,7 @@ import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.enums.NetworkType
 import com.v2ray.ang.extension.nullIfBlank
 import com.v2ray.ang.extension.toast
+import androidx.activity.viewModels
 import com.v2ray.ang.extension.toastSuccess
 import com.v2ray.ang.handler.AngConfigManager
 import com.v2ray.ang.handler.CertificateFingerprintManager
@@ -60,11 +61,9 @@ import kotlinx.coroutines.withContext
 class ServerActivity : BaseComponentActivity() {
 
     private val editGuid by lazy { intent.getStringExtra("guid").orEmpty() }
-    private val isRunning by lazy {
-        intent.getBooleanExtra("isRunning", false)
-                && editGuid.isNotEmpty()
-                && editGuid == MmkvManager.getSelectServer()
-    }
+    private val isRunning get() = runningProfile.value
+    private val runningProfile = observeRunningProfile { editGuid }
+    private val saves by viewModels<ProfileSaveViewModel>()
     private val createConfigType by lazy {
         EConfigType.fromInt(intent.getIntExtra("createConfigType", EConfigType.VMESS.value))
             ?: EConfigType.VMESS
@@ -75,6 +74,7 @@ class ServerActivity : BaseComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        saves.observe(this)
         val existingConfig = MmkvManager.decodeServerConfig(editGuid)
         initialConfig = existingConfig ?: ProfileItem.create(createConfigType)
     }
@@ -161,17 +161,7 @@ class ServerActivity : BaseComponentActivity() {
             config.subscriptionId = subscriptionId.orEmpty()
         }
 
-        val savedGuid = MmkvManager.saveFromEditor(editGuid, config)
-        toastSuccess(R.string.toast_success)
-
-        ProfileEditorResult.run {
-            finishSaved(
-                guid = savedGuid,
-                restartService = isRunning
-            )
-        }
-
-        return true
+        return saves.submit(editGuid, config)
     }
 
     private fun deleteServer(
@@ -186,7 +176,10 @@ class ServerActivity : BaseComponentActivity() {
             return
         }
 
-        MmkvManager.removeServer(guid)
+        if (MmkvManager.removeCandidates(listOf(guid), invalidOnly = false) == 0) {
+            toast(R.string.toast_action_not_allowed)
+            return
+        }
 
         ProfileEditorResult.run {
             finishDeleted(guid)

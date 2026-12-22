@@ -9,21 +9,10 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.v2ray.ang.contracts.IDialerService
 
-class DialerWebviewService : IDialerService {
+class DialerWebviewService(private val onFailure: () -> Unit) : IDialerService {
+    @Volatile private var closed = false
     private var webView: WebView? = null
     private val handler = Handler(Looper.getMainLooper())
-    private val keepAliveInterval = 30_000L // 30 seconds
-
-    private val keepAliveRunnable = object : Runnable {
-        override fun run() {
-            webView?.let {
-                it.resumeTimers()
-                it.onResume()
-            }
-            handler.postDelayed(this, keepAliveInterval)
-        }
-    }
-
 
     /**
      * Starts the WebView.
@@ -31,7 +20,19 @@ class DialerWebviewService : IDialerService {
      */
     @SuppressLint("SetJavaScriptEnabled")
     override fun start(context: Context, dialerAddr: String) {
-        if (webView != null) stop()
+        if (closed) return
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            handler.post {
+                if (!closed) try {
+                    start(context, dialerAddr)
+                } catch (e: Exception) {
+                    com.v2ray.ang.util.LogUtil.e(com.v2ray.ang.AppConfig.TAG, "WebView dialer reload failed", e)
+                    if (!closed) onFailure()
+                }
+            }
+            return
+        }
+        if (webView != null) return
         if (dialerAddr.isEmpty()) return
         val dialerUrl = "http://$dialerAddr/"
 
@@ -56,14 +57,22 @@ class DialerWebviewService : IDialerService {
             loadUrl(dialerUrl)
         }
 
-        handler.post(keepAliveRunnable)
+        // onPageFinished resumes the page. A recurring timer must not wake an idle service.
     }
 
     override fun stop() {
-        handler.removeCallbacks(keepAliveRunnable)
+        closed = true
+        handler.removeCallbacksAndMessages(null)
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            handler.post {
+                runCatching { stop() }.onFailure { error ->
+                    com.v2ray.ang.util.LogUtil.e(com.v2ray.ang.AppConfig.TAG, "WebView dialer shutdown failed", error)
+                }
+            }
+            return
+        }
         webView?.apply {
             stopLoading()
-            pauseTimers()
             // Important to call onPause to stop internal Chromium threads properly
             onPause()
             destroy()

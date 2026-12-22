@@ -153,6 +153,7 @@ object HttpUtil {
      */
     @Throws(IOException::class)
     fun getUrlContentWithUserAgent(request: UrlContentRequest,
+        onCall: (okhttp3.Call) -> Unit = {},
         onMetadata: (String?, String?, String?) -> Unit = { _, _, _ -> }): String {
         var currentUrl = request.url
         var redirects = 0
@@ -188,7 +189,7 @@ object HttpUtil {
                 requestBuilder.header("Proxy-Authorization", Credentials.basic(request.proxyUsername, request.proxyPassword))
             }
 
-            client.newCall(requestBuilder.build()).execute().use { response ->
+            client.newCall(requestBuilder.build()).also(onCall).execute().use { response ->
                 when {
                     response.isRedirect -> {
                         val location = response.header("Location")
@@ -231,7 +232,7 @@ object HttpUtil {
         }
     }
 
-    private fun buildOkHttpClient(
+    internal fun buildOkHttpClient(
         timeout: Int,
         httpPort: Int,
         proxyUsername: String?,

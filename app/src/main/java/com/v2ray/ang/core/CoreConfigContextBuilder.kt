@@ -132,7 +132,7 @@ object CoreConfigContextBuilder {
                         resolvedOutbounds.add(resolvedOutbound)
                         LogUtil.d(AppConfig.TAG, "Resolved routing outbound: tag='$tag', type='${resolvedOutbound.resolvedType}', profiles=${resolvedOutbound.resolvedProfiles.size}")
                     } catch (e: Exception) {
-                    if (e is InvalidChain) throw e
+                        if (e is InvalidChain) throw e
                         LogUtil.e(AppConfig.TAG, "Failed to resolve routing outbound for tag '$tag', skipping", e)
                     }
                 }
@@ -181,7 +181,7 @@ object CoreConfigContextBuilder {
     }
 
     private fun resolveProxyChainProfiles(config: ProfileItem): List<ProfileItem> {
-        val profiles = ChainMembers.resolve(config.proxyChainProfiles, SettingsManager.chainCandidates())
+        val profiles = ChainMembers.resolveIndexed(config, SettingsManager.indexedProfiles())
         if (profiles.any { profile ->
                 val host = profile.server.orEmpty()
                 host.isBlank() || (!Utils.isPureIpAddress(host) && !Utils.isValidUrl(host))

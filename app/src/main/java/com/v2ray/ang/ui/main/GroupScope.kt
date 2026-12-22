@@ -1,6 +1,9 @@
 package com.v2ray.ang.ui.main
 
 import com.v2ray.ang.AppConfig
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.sync.withPermit
 import com.v2ray.ang.extension.isComplexType
 import com.v2ray.ang.dto.entities.ServersCache
 
@@ -77,16 +80,19 @@ internal data class AutoPingTargets(
     val canRefresh: Boolean = false
 )
 
-internal fun autoPingTargets(
+internal suspend fun autoPingTargets(
     subscriptions: List<com.v2ray.ang.dto.entities.SubscriptionCache>,
-    refresh: (com.v2ray.ang.dto.entities.SubscriptionCache) -> Boolean,
+    refresh: suspend (com.v2ray.ang.dto.entities.SubscriptionCache) -> Boolean,
     servers: (String) -> List<String>,
     retry: Boolean = false
 ): AutoPingTargets {
     val eligible = subscriptions.filter {
-        it.guid.isSubscriptionGroup() && it.subscription.enabled && it.subscription.url.isNotBlank()
+        it.guid.isSubscriptionGroup() && it.subscription.enabled && it.subscription.autoUpdate && it.subscription.url.isNotBlank()
     }
     // Read the complete index after updates, including manual and unchanged profiles.
-    val refreshed = if (retry) eligible.count { refresh(it) } > 0 else null
+    val refreshed = if (retry) kotlinx.coroutines.coroutineScope {
+        val permits = kotlinx.coroutines.sync.Semaphore(3)
+        eligible.map { sub -> async { permits.withPermit { refresh(sub) } } }.awaitAll().any { it }
+    } else null
     return AutoPingTargets(servers(ALL_GROUP), refreshed, !retry && eligible.isNotEmpty())
 }

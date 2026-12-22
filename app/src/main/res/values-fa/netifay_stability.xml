@@ -1,0 +1,19 @@
+<resources>
+    <string name="net_search_timeout">زمان جست‌وجو تمام شد. همهٔ سرورها بررسی نشدند. دوباره تلاش کنید.</string>
+    <string name="net_install_permission">برای نصب به‌روزرسانی، به نتیفای اجازهٔ نصب برنامه بدهید.</string>
+    <string name="net_incomplete_scan">تست بعضی سرورها کامل نشد. دوباره تلاش کنید.</string>
+    <string name="net_probe_failed">تست اتصال ناموفق بود. اینترنت و سرور را بررسی کنید.</string>
+    <string name="net_sub_failed">به‌روزرسانی یا زمان‌بندی اشتراک ناموفق بود. تنظیمات اشتراک را بررسی کنید.</string>
+    <string name="net_stop_retry">توقف تأیید نشد. برای تلاش دوباره لمس کنید.</string>
+    <string name="net_recovering">در حال اتصال مجدد…</string>
+    <string name="net_legacy_restore">تنظیمات فایل‌ها یا تاریخچهٔ پینگ در این بکاپ قدیمی نیست. موارد غایب روی گوشی حفظ می‌شوند. اطلاعات موجود در بکاپ جایگزین شوند؟</string>
+    <string name="net_auto_retry">تلاش مجدد</string>
+    <string name="net_auto_manual">انتخاب دستی</string>
+    <string name="net_auto_refresh">به‌روزرسانی اشتراک‌ها</string>
+    <string name="net_auto_next">تلاش با سرور بعدی</string>
+    <string name="net_auto_progress">بررسی %1$d از %2$d سرور · برای لغو لمس کنید</string>
+    <string name="net_auto_empty">سروری برای بررسی وجود ندارد. یک سرور یا اشتراک اضافه کنید.</string>
+    <string name="net_auto_sub_failure">سروری پاسخ نداد و اشتراک‌ها به‌روز نشدند. اینترنت و لینک اشتراک‌ها را بررسی کنید.</string>
+    <string name="net_auto_prepare">فهرست سرورها بارگذاری نشد. کانفیگ‌ها را بررسی و دوباره تلاش کنید.</string>
+    <string name="net_auto_exhausted">اتصال برقرار نشد و سرور دیگری پاسخ نداد.</string>
+</resources>

@@ -4,6 +4,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class UsageLevelTest {
+    @Test fun labelsWakeAtWarningAndExpiry() {
+        assertEquals(1L, UsageLevel.nextChangeSeconds(5L * 86400))
+        assertEquals(1L, UsageLevel.nextChangeSeconds(61))
+        assertEquals(4L, UsageLevel.nextChangeSeconds(4))
+        assertEquals(60L, UsageLevel.nextChangeSeconds(120))
+    }
     @Test fun volumeLimits() {
         val limit = 2L shl 30
         assertEquals(UsageLevel.Unknown, UsageLevel.volume(null))

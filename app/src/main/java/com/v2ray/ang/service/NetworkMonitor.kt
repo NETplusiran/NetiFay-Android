@@ -26,7 +26,7 @@ import kotlinx.coroutines.launch
 class NetworkMonitor(
     private val connectivity: ConnectivityManager,
     private val onUnderlyingNetworksChanged: (Array<Network>?) -> Unit,
-    private val onHandover: () -> Unit,
+    private val onHandover: () -> Boolean,
 ) {
     private companion object {
         const val HANDOVER_DEBOUNCE_MS = 1000L
@@ -119,10 +119,15 @@ class NetworkMonitor(
         handoverJob = scope.launch {
             try {
                 delay(HANDOVER_DEBOUNCE_MS)
-                synchronized(guard) {
-                    if (!registered || !upstream.matches(network)) return@launch
+                var attempt = 0
+                while (true) {
+                    synchronized(guard) {
+                        if (!registered || !upstream.matches(network)) return@launch
+                    }
+                    if (onHandover()) return@launch
+                    // Cancelled on network replacement, loss or explicit teardown.
+                    kotlinx.coroutines.delay(recoveryDelay(attempt++))
                 }
-                onHandover()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

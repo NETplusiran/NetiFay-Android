@@ -13,27 +13,19 @@ import com.v2ray.ang.ui.ScannerActivity
  * This class encapsulates the logic for launching the QR code scanner activity
  * and handling the scan result.
  */
-class QRCodeScannerHelper(private val activity: ComponentActivity) {
-    private var scanCallback: ((String?) -> Unit)? = null
+class QRCodeScannerHelper(private val activity: ComponentActivity, onResult: (String?) -> Unit) {
 
     private val scanLauncher: ActivityResultLauncher<Intent> =
         activity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             if (result.resultCode == Activity.RESULT_OK) {
                 val scanResult = result.data?.getStringExtra("SCAN_RESULT")
-                scanCallback?.invoke(scanResult)
+                onResult(scanResult)
             } else {
-                scanCallback?.invoke(null)
+                onResult(null)
             }
-            scanCallback = null
         }
 
-    /**
-     * Launch the QR code scanner activity.
-     *
-     * @param onResult Callback invoked with the scan result (null if cancelled or failed)
-     */
-    fun launch(onResult: (String?) -> Unit) {
-        scanCallback = onResult
+    fun launch() {
         scanLauncher.launch(Intent(activity, ScannerActivity::class.java))
     }
 }

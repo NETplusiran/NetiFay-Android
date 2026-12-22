@@ -101,16 +101,8 @@ class UserAssetUrlActivity : BaseComponentActivity() {
 
         var assetItem = MmkvManager.decodeAsset(editAssetId)
         var assetId = editAssetId
-        if (assetItem != null) {
-            val file = extDir.resolve(assetItem.remarks)
-            if (file.exists()) {
-                try {
-                    file.delete()
-                } catch (e: Exception) {
-                    LogUtil.e(AppConfig.TAG, "Failed to delete asset file: ${file.path}", e)
-                }
-            }
-        } else {
+        val previousName = assetItem?.remarks
+        if (assetItem == null) {
             assetId = Utils.getUuid()
             assetItem = AssetUrlItem()
         }
@@ -118,7 +110,18 @@ class UserAssetUrlActivity : BaseComponentActivity() {
         assetItem.remarks = remarks
         assetItem.url = url
 
-        MmkvManager.encodeAsset(assetId, assetItem)
+        val old = extDir.listFiles()?.firstOrNull { it.isFile && it.name == previousName && it.name != remarks }
+        val destination = File(extDir, remarks)
+        if (remarks != destination.name || remarks in setOf(".", "..") ||
+            (old != null && (destination.exists() || !old.renameTo(destination)))) {
+            toast(R.string.toast_failure)
+            return false
+        }
+        if (!MmkvManager.encodeAsset(assetId, assetItem)) {
+            if (old != null) destination.renameTo(old)
+            toast(R.string.toast_failure)
+            return false
+        }
         toastSuccess(R.string.toast_success)
         finish()
         return true
@@ -126,6 +129,12 @@ class UserAssetUrlActivity : BaseComponentActivity() {
 
     private fun deleteServer(): Boolean {
         if (editAssetId.isNotEmpty()) {
+            val name = MmkvManager.decodeAsset(editAssetId)?.remarks
+            val file = extDir.listFiles()?.firstOrNull { it.isFile && it.name == name }
+            if (file != null && !file.delete()) {
+                toast(R.string.toast_failure)
+                return false
+            }
             MmkvManager.removeAssetUrl(editAssetId)
             finish()
         }

@@ -95,12 +95,12 @@ class PerAppProxyActivity : BaseComponentActivity() {
             onSelectProxyAuto = { viewModel.selectProxyAppAuto(this) },
             onImportProxyApp = {
                 val content = Utils.getClipboard(applicationContext)
-                viewModel.importProxyApp(content, this)
+                viewModel.importProxyApp(content)
             },
             onExportProxyApp = {
                 val export = viewModel.exportProxyApp()
-                Utils.setClipboard(applicationContext, export)
-                toastSuccess(R.string.toast_success)
+                if (Utils.trySetClipboard(applicationContext, export)) toastSuccess(R.string.toast_success)
+                else android.widget.Toast.makeText(this, R.string.toast_failure, android.widget.Toast.LENGTH_SHORT).show()
             }
         )
     }

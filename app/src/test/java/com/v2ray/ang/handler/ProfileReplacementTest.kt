@@ -7,6 +7,23 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ProfileReplacementTest {
+    @Test fun noSilentCredentialOrTransportChange() {
+        val old = profile("same", "host", "443", "old")
+        for (next in listOf(old.copy(password = "new"), old.copy(network = "ws"))) {
+            assertNull(ProfileReplacement.findSelectedReplacement(mapOf("new" to next), "old", old))
+        }
+    }
+    @Test fun chainsUseStableIdsAcrossRenamesAndOverlappingLabels() {
+        val member = profile("one", "host", "443").apply { subscriptionId = "sub" }
+        val ref = ChainMembers.reference("first", member)
+        val renamed = member.copy(remarks = "two")
+        val duplicate = renamed.copy(subscriptionId = "different")
+        assertEquals("first", ChainMembers.memberId(ref, mapOf("first" to renamed, "other" to duplicate)))
+        assertEquals("new", ChainMembers.memberId(ref, mapOf("new" to renamed, "other" to duplicate)))
+        assertNull(ChainMembers.memberId(ref, mapOf("other" to duplicate)))
+        assertNull(ChainMembers.memberId(ref, mapOf("a" to renamed, "b" to renamed)))
+    }
+
 
     @Test
     fun `prefers a full match over a remarks-only match`() {
@@ -30,7 +47,7 @@ class ProfileReplacementTest {
     }
 
     @Test
-    fun `uses a remarks match when no full match exists`() {
+    fun `prefers a matching endpoint over a reused label`() {
         val profiles = linkedMapOf(
             "other" to profile(remarks = "other", server = "host"),
             "remarks" to profile(remarks = "selected", server = "other"),
@@ -42,7 +59,7 @@ class ProfileReplacementTest {
             selectedProfile = profile(remarks = "selected", server = "host"),
         )
 
-        assertEquals("remarks", result)
+        assertEquals("other", result)
     }
 
     @Test
@@ -62,7 +79,7 @@ class ProfileReplacementTest {
     }
 
     @Test
-    fun `falls back to the first replacement profile`() {
+    fun `does not select an unrelated replacement`() {
         val profiles = linkedMapOf(
             "first" to profile(server = "first"),
             "second" to profile(server = "second"),
@@ -74,7 +91,7 @@ class ProfileReplacementTest {
             selectedProfile = profile(server = "unmatched"),
         )
 
-        assertEquals("first", result)
+        assertNull(result)
     }
 
     @Test

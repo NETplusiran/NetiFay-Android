@@ -244,10 +244,9 @@ class CoreVpnService : VpnService(), ServiceControl {
      * @param builder The VPN Builder to configure.
      */
     private fun configurePerAppProxy(builder: Builder): Boolean {
-        val enabled = MmkvManager.decodeSettingsBool(AppConfig.PREF_PER_APP_PROXY)
-        val bypass = !enabled || MmkvManager.decodeSettingsBool(AppConfig.PREF_BYPASS_APPS)
-        val apps = if (enabled) MmkvManager.decodeSettingsStringSet(AppConfig.PREF_PER_APP_PROXY_SET).orEmpty()
-            else emptySet()
+        val scope = MmkvManager.appScope()
+        val bypass = !scope.enabled || scope.bypass
+        val apps = if (scope.enabled) scope.packages else emptySet()
         return configureAppScope(apps, BuildConfig.APPLICATION_ID, bypass) { name, exclude ->
             try {
                 if (exclude) builder.addDisallowedApplication(name) else builder.addAllowedApplication(name)
@@ -269,7 +268,12 @@ class CoreVpnService : VpnService(), ServiceControl {
                 context = applicationContext,
                 vpnInterface = mInterface,
                 isRunningProvider = { isRunning },
-                restartCallback = { if (isRunning) runTun2socks() }
+                onTunnelLost = { tunnel ->
+                    if (isRunning && tun2SocksService === tunnel) {
+                        com.v2ray.ang.helper.MessageHelper.sendMsg2UI(this, AppConfig.MSG_STATE_START_FAILURE, "vpn_setup")
+                        stopAllService()
+                    }
+                }
             )
         } else {
             tun2SocksService = null

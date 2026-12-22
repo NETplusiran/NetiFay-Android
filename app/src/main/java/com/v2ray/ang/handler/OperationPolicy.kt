@@ -3,6 +3,12 @@ package com.v2ray.ang.handler
 import java.io.InputStream
 import java.io.IOException
 
+internal fun <T> applyVerifiedScope(previous: T, next: T, write: (T) -> Boolean, rollbackFailed: () -> Unit): Boolean {
+    if (runCatching { write(next) }.getOrDefault(false)) return true
+    if (!runCatching { write(previous) }.getOrDefault(false)) rollbackFailed()
+    return false
+}
+
 internal fun deletionGroups(
     ids: List<String>, invalidOnly: Boolean, delay: (String) -> Long?, owner: (String) -> String?
 ): Map<String, List<String>> = ids.asSequence().filter { it.isNotBlank() }.distinct()

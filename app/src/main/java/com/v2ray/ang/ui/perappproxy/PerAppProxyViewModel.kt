@@ -208,19 +208,28 @@ class PerAppProxyViewModel(application: Application) : BaseViewModel(application
         }
     }
 
-    fun importProxyApp(content: String?, context: Context) {
-        if (content.isNullOrEmpty()) return
-
-        val applicationContext = context.applicationContext
+    fun importProxyApp(content: String?) {
+        if (content.isNullOrBlank()) return toastError(com.v2ray.ang.R.string.toast_failure)
         launchLoading {
-            val success = applyProxyAppList(
-                content = content,
-                context = applicationContext,
-                forceGoogleApps = false
-            )
-            if (success) {
-                enablePerAppProxyAndRestart()
+            val installed = appsAll?.map { it.packageName }?.toSet().orEmpty()
+            val selection = withContext(Dispatchers.Default) { AppSelection.imported(content, installed, _bypassApps.value) }
+            if (selection == null || installed.isEmpty()) {
+                toastError(com.v2ray.ang.R.string.toast_failure)
+                return@launchLoading
             }
+            val saved = withContext(Dispatchers.IO) {
+                runCatching { MmkvManager.importAppScope(MmkvManager.AppScope(true, selection.first, selection.second)) }
+                    .getOrDefault(false)
+            }
+            if (!saved) {
+                toastError(com.v2ray.ang.R.string.toast_failure)
+                return@launchLoading
+            }
+            _blacklist.value = selection.second
+            _bypassApps.value = selection.first
+            _perAppProxyEnabled.value = true
+            SettingsChangeManager.makeRestartService()
+            toastSuccess(com.v2ray.ang.R.string.toast_success)
         }
     }
 

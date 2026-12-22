@@ -7,7 +7,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import com.v2ray.ang.R
 import com.v2ray.ang.extension.toastError
 import com.v2ray.ang.extension.toastSuccess
@@ -19,38 +18,37 @@ class ScScannerActivity : HelperBaseComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) importQRcode()
     }
 
     @Composable
-    override fun ScreenContent() {
-        LaunchedEffect(Unit) {
-            importQRcode()
-        }
-    }
+    override fun ScreenContent() = Unit
 
     private fun importQRcode() {
-        launchQRCodeScanner { scanResult ->
-            if (scanResult == null) {
-                finish()
-                return@launchQRCodeScanner
-            }
-            lifecycleScope.launch {
-                var existing: String? = null
-                val (count, countSub) = withContext(Dispatchers.IO) {
-                    AngConfigManager.importBatchConfig(scanResult, "", true) { existing = it }
-                }
+        launchQRCodeScanner()
+    }
 
-                if (count + countSub > 0) {
-                    toastSuccess(R.string.toast_success)
-                } else if (existing == null) {
-                    toastError(R.string.toast_failure)
-                }
-
-                startActivity(Intent(this@ScScannerActivity, MainActivity::class.java).apply {
-                    if (count + countSub == 0) putExtra("existingSubId", existing)
-                })
-                finish()
+    override fun onQrScanned(scanResult: String?) {
+        if (scanResult == null) {
+            finish()
+            return
+        }
+        lifecycleScope.launch {
+            var existing: String? = null
+            val (count, countSub) = withContext(Dispatchers.IO) {
+                AngConfigManager.importBatchConfig(scanResult, "", true) { existing = it }
             }
+
+            if (count + countSub > 0) {
+                toastSuccess(R.string.toast_success)
+            } else if (existing == null) {
+                toastError(R.string.toast_failure)
+            }
+
+            startActivity(Intent(this@ScScannerActivity, MainActivity::class.java).apply {
+                if (count + countSub == 0) putExtra("existingSubId", existing)
+            })
+            finish()
         }
     }
 }

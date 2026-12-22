@@ -125,11 +125,24 @@ class MainViewModel(
 
     private fun handleServiceEvent(event: MainServiceEvent) {
         when (event) {
+            MainServiceEvent.SubscriptionFailed -> toastError(R.string.net_sub_failed)
             MainServiceEvent.SubscriptionsChanged -> {
                 _uiState.update { it.copy(subscriptionRevision = it.subscriptionRevision + 1) }
                 setupGroupTab(forceRefresh = true)
             }
-            MainServiceEvent.StateRunning -> updateRunningState(true, clearTestingText = false)
+            MainServiceEvent.StopUnconfirmed, MainServiceEvent.Recovering -> {
+                updateRunningState(true)
+                val notice = if (event == MainServiceEvent.StopUnconfirmed) R.string.net_stop_retry else R.string.net_recovering
+                _uiState.update { it.copy(startError = notice) }
+            }
+            MainServiceEvent.TunnelStalled -> if (uiState.value.isRunning) {
+                toastError(R.string.net_probe_failed)
+                testCurrentServerRealPing()
+            }
+            MainServiceEvent.StateRunning -> {
+                updateRunningState(true, clearTestingText = false)
+                _uiState.update { it.copy(networkRevision = it.networkRevision + 1) }
+            }
             MainServiceEvent.StateNotRunning -> updateRunningState(false, clearTestingText = false)
             MainServiceEvent.StateStartSuccess -> {
                 toastSuccess(R.string.toast_services_success)
@@ -138,21 +151,43 @@ class MainViewModel(
 
             is MainServiceEvent.StateStartFailure -> {
                 val reason = startErrorResource(event.detail)
+                if (autoDeadline != null && uiState.value.connecting && failedGuid == null &&
+                    reason in listOf(R.string.net_core_error, R.string.net_config_error)) {
+                    failedGuid = autoGuid
+                    connectionTimeout?.cancel()
+                    _uiState.update { it.copy(retryingServer = true) }
+                    return
+                }
+                if (autoDeadline != null) failAuto(reason)
                 updateRunningState(false, error = reason)
                 toastError(reason)
             }
 
-            MainServiceEvent.StateStopSuccess -> updateRunningState(false)
+            MainServiceEvent.StateStopSuccess -> {
+                if (failedGuid != null && uiState.value.retryingServer && uiState.value.connecting) {
+                    endConnectionAttempt()
+                    if (uiState.value.selectedGuid != failedGuid) failAuto(R.string.net_selection_changed)
+                    else if (backupGuid != null) tryAutoServer(backupGuid!!)
+                    else startAutoPing()
+                    return
+                }
+                updateRunningState(false)
+                _uiState.update { it.copy(startError = null) }
+            }
             is MainServiceEvent.Traffic -> applyTrafficTick(event.tick)
             is MainServiceEvent.MeasureDelayResult -> {
                 if (!uiState.value.isRunning || !testRequests.completeCurrent(event.requestId)) return
-                _uiState.update { it.copy(isTesting = testRequests.isTesting, status = MainStatus.ConnectionTest(event.result)) }
+                _uiState.update { it.copy(isTesting = testRequests.isTesting, testingCurrent = testRequests.currentActive, status = MainStatus.ConnectionTest(event.result)) }
             }
 
             is MainServiceEvent.MeasureConfigSuccess -> {
                 val request = testRequests.bulk?.takeIf { it.id == event.requestId } ?: return
                 request.record(event.result)
                 queueTestResult(event.result, request)
+                if (request.autoConnect) {
+                    _uiState.update { it.copy(scanned = request.resultsReceived) }
+                    if (request.readyForQuickConnect) finishAutoScan(request)
+                }
             }
 
             is MainServiceEvent.MeasureConfigNotify -> {
@@ -168,7 +203,9 @@ class MainViewModel(
                     scheduledFlush?.cancelAndJoin()
                     if (testRequests.bulk?.id != request.id) return@launch
                     flushPendingTestResults(request)
-                    onTestsFinished(request.id)
+                    if (event.incomplete || !request.complete) {
+                        finishIncomplete(request, R.string.net_incomplete_scan)
+                    } else onTestsFinished(request.id)
                 }
             }
 
@@ -177,9 +214,14 @@ class MainViewModel(
             }
 
             is MainServiceEvent.MeasureConfigCancelled -> {
-                if (testRequests.completeBulk(event.requestId) != null) {
-                    cancelPendingTestResults()
-                    resetTestStatus()
+                testRequests.bulk?.takeIf { it.id == event.requestId }?.let {
+                    // A cancellation from the foreground notification must never connect.
+                    if (testRequests.cancelIfCurrent(it.id)) {
+                        if (it.autoConnect) clearAuto()
+                        bulkTestJob?.cancel()
+                        cancelPendingTestResults()
+                        resetTestStatus()
+                    }
                 }
             }
         }
@@ -232,17 +274,24 @@ class MainViewModel(
     }
 
     private fun formatConnectionTestResult(result: ConnectionTestResult): String {
-        val status = if (result.delayMillis >= 0) {
+        val status = if (result.delayMillis > 0) {
             val delay = dataSource.getString(R.string.server_test_delay_value, result.delayMillis)
             dataSource.getString(R.string.connection_test_available, delay)
         } else {
-            val detail = result.errorMessage.ifBlank {
-                dataSource.getString(R.string.connection_test_empty_message)
+            val detail = result.errorMessage.lowercase()
+            when {
+                "timeout" in detail || "timed out" in detail || "deadline exceeded" in detail ||
+                    result.errorMessage == dataSource.getString(R.string.net_ping_timeout) ->
+                    dataSource.getString(R.string.net_ping_timeout)
+                "config" in detail || "geoip" in detail || "geosite" in detail ->
+                    dataSource.getString(startErrorResource(detail))
+                detail.isBlank() -> dataSource.getString(R.string.connection_test_error,
+                    dataSource.getString(R.string.connection_test_empty_message))
+                else -> dataSource.getString(R.string.net_probe_failed)
             }
-            dataSource.getString(R.string.connection_test_error, detail)
         }
 
-        if (result.delayMillis < 0 || (result.country == null && result.ipAddress == null)) {
+        if (result.delayMillis <= 0 || (result.country == null && result.ipAddress == null)) {
             return status
         }
 
@@ -283,7 +332,10 @@ class MainViewModel(
             MainAction.CancelTesting -> cancelAllPing()
             MainAction.RemoveDuplicateServers -> removeDuplicateServerAsync()
             MainAction.RemoveInvalidServers -> removeInvalidServerAsync()
-            MainAction.SortByTestResults -> sortByTestResultsAsync()
+            MainAction.SortByTestResults -> {
+                if (testRequests.isTesting) toast(R.string.connection_test_testing)
+                else runProfileTest(uiState.value.selectedGroupId, null, onlyTcp = false, wholeGroup = true, sortAfter = true)
+            }
             MainAction.UpdateSubscriptions -> importConfigViaSub()
             MainAction.ExportAll -> exportAllAsync()
             is MainAction.SelectGroup -> subscriptionIdChanged(action.groupId)
@@ -756,8 +808,7 @@ class MainViewModel(
         }
     }
 
-    private fun sortByTestResultsAsync() {
-        val group = uiState.value.selectedGroupId
+    private fun sortByTestResultsAsync(group: String) {
         launchLoading {
             withContext(ioDispatcher) {
                 try {
@@ -838,7 +889,7 @@ class MainViewModel(
             return false
         }
         testRequests.invalidateCurrent()
-        _uiState.update { it.copy(selectedGuid = guid, startError = null, isTesting = testRequests.isTesting,
+        _uiState.update { it.copy(selectedGuid = guid, startError = null, isTesting = testRequests.isTesting, testingCurrent = testRequests.currentActive,
             status = when {
                 testRequests.isTesting -> it.status
                 it.isRunning -> MainStatus.Connected
@@ -901,6 +952,7 @@ class MainViewModel(
 
     // ---------- Testing ----------
     fun cancelAllPing() {
+        if (testRequests.bulk?.autoConnect == true) clearAuto()
         val hadBulkTest = testRequests.bulk != null
         bulkTestJob?.cancel()
         bulkTestJob = null
@@ -914,7 +966,7 @@ class MainViewModel(
     private fun resetTestStatus() {
         _uiState.update {
             it.copy(
-                isTesting = testRequests.isTesting,
+                isTesting = testRequests.isTesting, testingCurrent = testRequests.currentActive,
                 findingServer = testRequests.bulk?.autoConnect == true,
                 status = if (testRequests.isTesting) MainStatus.Testing
                 else if (it.isRunning) MainStatus.Connected else MainStatus.Disconnected
@@ -923,10 +975,12 @@ class MainViewModel(
     }
 
     fun testAllRealPing(onlyTcp: Boolean = false) {
+        if (testRequests.isTesting) return
         runProfileTest(uiState.value.selectedGroupId, null, onlyTcp)
     }
 
     internal fun testProfile(groupId: String, guid: String) {
+        if (testRequests.isTesting) return toast(R.string.connection_test_testing)
         if (guid.isNotBlank()) runProfileTest(groupId, guid, false)
     }
 
@@ -935,10 +989,11 @@ class MainViewModel(
         runProfileTest(groupId, null, onlyTcp = false, wholeGroup = true)
     }
 
-    private fun runProfileTest(groupId: String, target: String?, onlyTcp: Boolean, wholeGroup: Boolean = false) {
-        val servers = if (target == null) filterProfiles(serverGroupState(groupId).value.servers, keywordFilter)
+    private fun runProfileTest(groupId: String, target: String?, onlyTcp: Boolean, wholeGroup: Boolean = false, sortAfter: Boolean = false) {
+        val servers = if (wholeGroup) serverGroupState(groupId).value.servers
+            else if (target == null) filterProfiles(serverGroupState(groupId).value.servers, keywordFilter)
             else serverGroupState(groupId).value.servers.filter { it.guid == target }
-        if (servers.isEmpty()) {
+        if (servers.isEmpty() && !sortAfter) {
             toast(R.string.net_no_results)
             return
         }
@@ -957,12 +1012,13 @@ class MainViewModel(
                 }
             )
         }
-        val request = testRequests.beginBulk(groupId)
+        val request = testRequests.beginBulk(groupId, sortAfter = sortAfter)
         val message = TestServiceMessage(
             key = AppConfig.MSG_MEASURE_CONFIG_START,
             subscriptionId = testIndex(groupId),
             serverGuids = if (wholeGroup || (target == null && keywordFilter.isBlank())) emptyList() else serverGuids,
-            onlyTcp = onlyTcp
+            onlyTcp = onlyTcp,
+            groupActions = target == null && !sortAfter
         )
         _uiState.update {
             it.copy(
@@ -971,8 +1027,16 @@ class MainViewModel(
             )
         }
         bulkTestJob = viewModelScope.launch {
+            val targets = withContext(ioDispatcher) {
+                if (wholeGroup) dataSource.getServerGuidList(groupId) else serverGuids
+            }
+            if (targets.isEmpty()) {
+                finishIncomplete(request, R.string.net_no_results)
+                return@launch
+            }
+            if (sortAfter) request.expected = targets.toSet()
             withContext(ioDispatcher) {
-                dataSource.clearAllTestDelayResults(if (wholeGroup) dataSource.getServerGuidList(groupId) else serverGuids)
+                dataSource.clearAllTestDelayResults(targets)
                 cacheMutex.withLock {
                     groupDataCache[groupId]?.let { cached ->
                         groupDataCache[groupId] = cached.map { server ->
@@ -983,6 +1047,7 @@ class MainViewModel(
                 }
             }
             dataSource.sendMsg2TestService(message, request.id)
+            watchTestProgress(request)
         }
     }
 
@@ -995,28 +1060,47 @@ class MainViewModel(
     fun testCurrentServerRealPing() {
         if (!uiState.value.isRunning || testRequests.isTesting) return
         val requestId = testRequests.beginCurrent()
-        _uiState.update { it.copy(isTesting = true, status = MainStatus.Testing) }
+        _uiState.update { it.copy(isTesting = true, testingCurrent = true, status = MainStatus.Testing) }
         dataSource.testCurrentServerRealPing(requestId)
         // A killed daemon cannot send a completion or cancellation broadcast.
         viewModelScope.launch {
             delay(30_000L)
             if (!testRequests.completeCurrent(requestId)) return@launch
             val timeout = ConnectionTestResult(-1L, dataSource.getString(R.string.net_ping_timeout))
-            _uiState.update { it.copy(isTesting = testRequests.isTesting, status = MainStatus.ConnectionTest(timeout)) }
+            _uiState.update { it.copy(isTesting = testRequests.isTesting, testingCurrent = testRequests.currentActive, status = MainStatus.ConnectionTest(timeout)) }
             dataSource.sendMsg2Service(AppConfig.MSG_REGISTER_CLIENT, "")
         }
     }
 
+    private fun finishIncomplete(request: MainTestRequests.Bulk, message: Int) {
+        if (testRequests.bulk?.id != request.id) return
+        if (request.autoConnect) {
+            if (!request.optimal && (request.fastest != null || request.fallback != null)) finishAutoScan(request)
+            else failAuto(message)
+            return
+        }
+        cancelAllPing()
+        toastError(message)
+    }
+
     private fun onTestsFinished(requestId: String) {
         val request = testRequests.completeBulk(requestId) ?: return
+        if (request.sortAfter) {
+            resetTestStatus()
+            sortByTestResultsAsync(request.groupId)
+            return
+        }
         if (request.autoConnect && !uiState.value.isRunning && !uiState.value.connecting) {
             if (request.needsRefresh) {
                 startAutoPing(request)
                 return
             }
-            val best = request.fastest
-            if (best == null) toastError(R.string.net_no_responsive_server)
-            else if (updateSelectedGuid(best.guid)) connectSelected()
+            val best = request.fastest ?: request.fallback
+            if (best == null) failAuto(if (failedGuid == null) R.string.net_no_responsive_server else R.string.net_auto_exhausted)
+            else {
+                backupGuid = request.runnerUp?.guid
+                tryAutoServer(best.guid)
+            }
         }
         resetTestStatus()
         viewModelScope.launch(ioDispatcher) {
@@ -1058,38 +1142,121 @@ class MainViewModel(
 
     // ---------- Running state ----------
     private var connectionTimeout: Job? = null
+    private var autoDeadline: Job? = null
+    private var autoGuid: String? = null
+    private var failedGuid: String? = null
+    private var backupGuid: String? = null
 
-    private val modeKey = "netifay_auto_connect_fastest"
-    private val autoMode by lazy { MutableStateFlow(MmkvManager.decodeSettingsBool(modeKey, false)) }
-    val automatic: StateFlow<Boolean> get() = autoMode
+    private fun clearAuto(error: Int? = null) {
+        autoDeadline?.cancel()
+        autoDeadline = null
+        autoGuid = null
+        failedGuid = null
+        backupGuid = null
+        _uiState.update { it.copy(autoFailure = error, retryingServer = false, refreshingSubs = false,
+            scanTotal = 0, scanned = 0) }
+    }
 
-    fun setAutomatic(enabled: Boolean) {
-        if (!enabled && testRequests.bulk?.autoConnect == true) cancelAllPing()
-        MmkvManager.encodeSettings(modeKey, enabled)
-        autoMode.value = enabled
+    private fun failAuto(error: Int) {
+        if (testRequests.bulk?.autoConnect == true) cancelAllPing()
+        if (uiState.value.connecting) endConnectionAttempt()
+        clearAuto(error)
+        resetTestStatus()
+    }
+
+    private fun tryAutoServer(guid: String) {
+        if (autoDeadline == null || uiState.value.isRunning) return
+        autoGuid = guid
+        if (updateSelectedGuid(guid)) connectSelected() else failAuto(R.string.net_selection_changed)
+    }
+
+    private fun finishAutoScan(request: MainTestRequests.Bulk) {
+        if (testRequests.bulk !== request || !request.autoConnect) return
+        bulkTestJob?.cancel()
+        cancelPendingTestResults()
+        if (request.expected != null) dataSource.cancelAllPing()
+        onTestsFinished(request.id)
+    }
+
+    private fun beginAutoSearch() {
+        clearAuto()
+        val started = android.os.SystemClock.elapsedRealtime()
+        suspend fun waitUntil(offset: Long) = delay(started + offset - android.os.SystemClock.elapsedRealtime())
+        autoDeadline = viewModelScope.launch {
+            waitUntil(30_000L)
+            testRequests.bulk?.takeIf { it.autoConnect && !it.optimal && !it.isRefresh && failedGuid == null }?.let {
+                if (it.fastest == null && !it.canRefresh) failAuto(R.string.net_search_timeout)
+                else finishAutoScan(it)
+            }
+            waitUntil(50_000L)
+            testRequests.bulk?.takeIf { it.autoConnect && !it.optimal }?.let {
+                if (it.fastest == null && it.fallback == null) failAuto(R.string.net_search_timeout)
+                else finishAutoScan(it)
+            }
+            waitUntil(60_000L)
+            val starting = uiState.value.connecting
+            failAuto(if (starting) R.string.net_start_timeout else R.string.net_search_timeout)
+            if (starting) dataSource.sendMsg2Service(AppConfig.MSG_REGISTER_CLIENT, "")
+        }
+        startAutoPing()
+    }
+
+    private val modeKey = "netifay_connection_mode"
+    private val savedMode by lazy {
+        MutableStateFlow(ConnectionMode.restore(MmkvManager.decodeSettingsString(modeKey),
+            MmkvManager.decodeSettingsBool("netifay_auto_connect_fastest", false)))
+    }
+    val connectionMode: StateFlow<ConnectionMode> get() = savedMode
+
+    fun setConnectionMode(mode: ConnectionMode) {
+        if (mode == connectionMode.value || uiState.value.connecting) return
+        if (!MmkvManager.encodeSettings(modeKey, mode.key)) {
+            toastError(R.string.toast_failure)
+            return
+        }
+        if (testRequests.bulk?.autoConnect == true) cancelAllPing()
+        clearAuto()
+        savedMode.value = mode
     }
 
     fun startSelectedService(fromHome: Boolean) {
-        if (!fromHome || !automatic.value) {
+        if (!fromHome || connectionMode.value == ConnectionMode.MANUAL) {
             if (testRequests.bulk?.autoConnect == true) cancelAllPing()
             return connectSelected()
         }
         if (uiState.value.connecting || uiState.value.isRunning || testRequests.isTesting) return
-        startAutoPing()
+        beginAutoSearch()
     }
 
     private fun startAutoPing(previous: MainTestRequests.Bulk? = null) {
         bulkTestJob?.cancel()
-        val request = testRequests.beginBulk(ALL_GROUP, autoConnect = true)
-        _uiState.update { it.copy(isTesting = true, findingServer = true, status = MainStatus.Testing, startError = null) }
+        val request = testRequests.beginBulk(ALL_GROUP, autoConnect = true,
+            optimal = connectionMode.value == ConnectionMode.OPTIMAL)
+        request.isRefresh = previous != null
+        val excluded = failedGuid
+        _uiState.update { it.copy(isTesting = true, findingServer = true, status = MainStatus.Testing,
+            startError = null, refreshingSubs = previous != null, scanned = 0, scanTotal = 0) }
         bulkTestJob = viewModelScope.launch {
+            var saved: RealPingResult? = null
             val targets = try {
                 withContext(ioDispatcher) {
-                    autoPingTargets(
+                    val best = previous?.fastest
+                    val original = best?.let { dataSource.decodeServerConfig(it.guid) }
+                    val scan = autoPingTargets(
                         subscriptions = dataSource.getSubscriptions(),
                         refresh = {
                             try {
-                                dataSource.updateConfigViaSub(it).successCount > 0
+                                kotlinx.coroutines.suspendCancellableCoroutine<Boolean> { continuation ->
+                                    val call = java.util.concurrent.atomic.AtomicReference<okhttp3.Call?>()
+                                    continuation.invokeOnCancellation { call.get()?.cancel() }
+                                    val result = runCatching {
+                                        dataSource.updateConfigViaSub(it, { next ->
+                                            call.set(next)
+                                            if (!continuation.isActive) next.cancel()
+                                        }, { continuation.isActive }).successCount > 0
+                                    }
+                                    continuation.resumeWith(result)
+                                }
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
                             } catch (error: Exception) {
@@ -1097,31 +1264,46 @@ class MainViewModel(
                                 false
                             }
                         },
-                        servers = dataSource::getServerGuidList,
+                        servers = { group -> dataSource.getServerGuidList(group).filterNot { it == excluded } },
                         retry = previous != null
                     )
+                    if (best != null && original != null) {
+                        val id = if (best.guid in scan.guids && dataSource.decodeServerConfig(best.guid) == original) {
+                            best.guid
+                        } else {
+                            val candidates = scan.guids.mapNotNull { id ->
+                                dataSource.decodeServerConfig(id)?.takeIf { it.subscriptionId == original.subscriptionId }
+                                    ?.let { id to it }
+                            }.toMap()
+                            com.v2ray.ang.handler.ProfileReplacement.findSelectedReplacement(candidates, best.guid, original)
+                        }
+                        saved = id?.let { best.copy(guid = it) }
+                    }
+                    scan
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 LogUtil.e(AppConfig.TAG, "Unable to prepare automatic connection", error)
-                if (testRequests.completeBulk(request.id) != null) {
-                    resetTestStatus()
-                    toastError(R.string.toast_failure)
-                }
+                if (testRequests.completeBulk(request.id) != null) failAuto(R.string.net_auto_prepare)
                 return@launch
             }
             if (testRequests.bulk?.id != request.id) return@launch
-            request.canRefresh = targets.canRefresh
+            request.canRefresh = targets.canRefresh && excluded == null
+            _uiState.update { it.copy(refreshingSubs = false, scanTotal = targets.guids.size) }
             if (targets.refreshed == false) {
-                previous?.fastest?.takeIf { it.guid in targets.guids }?.let {
-                    request.record(it)
-                    toast(R.string.net_auto_cached_sub)
+                val cached = saved
+                if (cached == null) {
+                    failAuto(R.string.net_auto_sub_failure)
+                    return@launch
                 }
+                request.record(cached)
+                toast(R.string.net_auto_cached_sub)
                 onTestsFinished(request.id)
                 return@launch
             }
             if (targets.refreshed == true) {
+                request.fallback = saved
                 _uiState.update { it.copy(subscriptionRevision = it.subscriptionRevision + 1) }
                 refreshSelectedGuid()
                 reloadAllGroups(uiState.value.groups.map { it.id })
@@ -1132,20 +1314,26 @@ class MainViewModel(
                 return@launch
             }
             if (targets.guids.isEmpty()) {
-                testRequests.completeBulk(request.id)
-                resetTestStatus()
-                toast(R.string.home_pick_config_hint)
+                failAuto(if (excluded == null) R.string.net_auto_empty else R.string.net_auto_exhausted)
                 return@launch
             }
+            request.expected = targets.guids.toSet()
             dataSource.sendMsg2TestService(
-                TestServiceMessage(key = AppConfig.MSG_MEASURE_CONFIG_START),
+                TestServiceMessage(key = AppConfig.MSG_MEASURE_CONFIG_START,
+                    serverGuids = if (excluded == null) emptyList() else targets.guids, groupActions = false),
                 request.id
             )
+            // The automatic session has one deadline across scans, refresh and startup.
+        }
+    }
+
+    private suspend fun watchTestProgress(request: MainTestRequests.Bulk) {
+        while (testRequests.bulk?.id == request.id) {
+            val before = request.resultsReceived
             delay(120_000L)
-            if (testRequests.bulk?.id == request.id) {
-                dataSource.cancelAllPing()
-                cancelPendingTestResults()
-                onTestsFinished(request.id)
+            if (testRequests.bulk?.id == request.id && before == request.resultsReceived) {
+                finishIncomplete(request, R.string.net_search_timeout)
+                return
             }
         }
     }
@@ -1159,12 +1347,14 @@ class MainViewModel(
             if (!uiState.value.connecting || uiState.value.isRunning) return@launch
             if (requested.isNullOrBlank() || requested != dataSource.getSelectServer() ||
                 requested != uiState.value.selectedGuid) {
-                endConnectionAttempt()
+                if (autoDeadline != null) failAuto(R.string.net_selection_changed) else endConnectionAttempt()
                 toastError(R.string.net_selection_changed)
                 setupGroupTab(forceRefresh = true)
                 return@launch
             }
-            if (!com.v2ray.ang.core.LauncherManager.startServiceFromToggle(app)) endConnectionAttempt()
+            if (!com.v2ray.ang.core.LauncherManager.startServiceFromToggle(app)) {
+                if (autoDeadline != null) failAuto(R.string.net_core_error) else endConnectionAttempt()
+            }
         }
     }
 
@@ -1173,6 +1363,7 @@ class MainViewModel(
         _uiState.update { it.copy(connecting = true, startError = null) }
         connectionTimeout = viewModelScope.launch {
             kotlinx.coroutines.delay(30_000L)
+            if (autoDeadline != null) failAuto(R.string.net_start_timeout)
             _uiState.update { if (it.connecting) it.copy(connecting = false, startError = R.string.net_start_timeout) else it }
             dataSource.sendMsg2Service(AppConfig.MSG_REGISTER_CLIENT, "")
         }
@@ -1185,6 +1376,10 @@ class MainViewModel(
 
     private fun updateRunningState(running: Boolean, clearTestingText: Boolean = true, error: Int? = null) {
         if (!running && !clearTestingText && uiState.value.connecting) return
+        if (running) {
+            if (testRequests.bulk?.autoConnect == true) cancelAllPing()
+            clearAuto()
+        }
         connectionTimeout?.cancel()
         if (!running || clearTestingText) testRequests.invalidateCurrent()
         _uiState.update { state ->
@@ -1192,7 +1387,7 @@ class MainViewModel(
                 isRunning = running,
                 connecting = false,
                 startError = if (running) null else error ?: state.startError,
-                isTesting = testRequests.isTesting,
+                isTesting = testRequests.isTesting, testingCurrent = testRequests.currentActive,
                 status = if (!clearTestingText && state.isRunning == running) state.status
                 else if (running) MainStatus.Connected else MainStatus.Disconnected,
                 // Stale numbers on a dead tunnel are worse than none.
@@ -1242,7 +1437,6 @@ class MainViewModel(
         filterJob?.cancel()
         cancelAllPing()
         dataSource.close()
-        super.onCleared()
     }
 
     // ---------- Factory ----------

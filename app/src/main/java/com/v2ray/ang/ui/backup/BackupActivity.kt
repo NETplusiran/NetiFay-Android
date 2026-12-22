@@ -27,6 +27,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.v2ray.ang.AppConfig
@@ -91,6 +92,23 @@ class BackupActivity : HelperBaseComponentActivity() {
 
     @Composable
     override fun ScreenContent() {
+        val legacy by viewModel.pendingLegacyRestore.collectAsStateWithLifecycle()
+        if (legacy != null) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { viewModel.confirmLegacyRestore(false) },
+                text = { androidx.compose.material3.Text(stringResource(R.string.net_legacy_restore)) },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(onClick = { viewModel.confirmLegacyRestore(true) }) {
+                        androidx.compose.material3.Text(stringResource(android.R.string.ok))
+                    }
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(onClick = { viewModel.confirmLegacyRestore(false) }) {
+                        androidx.compose.material3.Text(stringResource(R.string.action_cancel))
+                    }
+                }
+            )
+        }
         BackupScreen(
             isLoadingState = viewModel.isLoading,
             webDavConfigState = viewModel.webDavConfig,
@@ -159,38 +177,42 @@ class BackupActivity : HelperBaseComponentActivity() {
         ).format(System.currentTimeMillis())
         val defaultFileName = "${getString(R.string.app_name)}_${dateFormatted}.zip"
 
-        launchCreateDocument(defaultFileName) { uri ->
-            if (uri != null) {
-                viewModel.prepareBackupForUri(cacheDir, getString(R.string.app_name), uri)
-            }
+        launchCreateDocument(defaultFileName)
+    }
+
+    override fun onDocumentCreated(uri: android.net.Uri?) {
+        if (uri != null) {
+            viewModel.prepareBackupForUri(cacheDir, getString(R.string.app_name), uri)
         }
     }
 
     private fun restoreViaLocal() {
-        launchFileChooser { uri ->
-            if (uri == null) {
-                return@launchFileChooser
-            }
-            lifecycleScope.launch {
-                val target = File(cacheDir, "restore_${java.util.UUID.randomUUID()}.zip")
-                var handedOff = false
-                try {
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        checkNotNull(contentResolver.openInputStream(uri)).use { input ->
-                            target.outputStream().use { com.v2ray.ang.util.ZipUtil.copyArchive(input, it) }
-                        }
+        launchFileChooser()
+    }
+
+    override fun onFilePicked(uri: android.net.Uri?) {
+        if (uri == null) {
+            return
+        }
+        lifecycleScope.launch {
+            val target = File(cacheDir, "restore_${java.util.UUID.randomUUID()}.zip")
+            var handedOff = false
+            try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    checkNotNull(contentResolver.openInputStream(uri)).use { input ->
+                        target.outputStream().use { com.v2ray.ang.util.ZipUtil.copyArchive(input, it) }
                     }
-                    viewModel.restoreConfiguration(cacheDir, target)
-                    handedOff = true
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    LogUtil.e(AppConfig.TAG, "Error during file restore", e)
-                    toastError(R.string.toast_failure)
-                } finally {
-                    if (!handedOff) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO +
-                        kotlinx.coroutines.NonCancellable) { target.delete() }
                 }
+                viewModel.restoreConfiguration(cacheDir, target)
+                handedOff = true
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                LogUtil.e(AppConfig.TAG, "Error during file restore", e)
+                toastError(R.string.toast_failure)
+            } finally {
+                if (!handedOff) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO +
+                    kotlinx.coroutines.NonCancellable) { target.delete() }
             }
         }
     }

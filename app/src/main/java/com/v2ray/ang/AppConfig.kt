@@ -133,7 +133,7 @@ object AppConfig {
     const val APP_URL = NETIFAY_CHANNEL_URL
     private const val NETIFAY_REPO = "NETplusiran/NetiFay-Android"
     const val NETIFAY_PROJECT_URL = "$GITHUB_URL/$NETIFAY_REPO"
-    const val APP_API_URL = "https://api.github.com/repos/$NETIFAY_REPO/releases"
+    const val NETIFAY_REPO_ID = 1504464456L
     const val APP_ISSUES_URL = NETIFAY_CHANNEL_URL
     const val APP_WIKI_MODE = NETIFAY_CHANNEL_URL
     const val APP_PRIVACY_POLICY = NETIFAY_CHANNEL_URL
@@ -184,6 +184,10 @@ object AppConfig {
     const val DEFAULT_MUX_XUDP_CONCURRENCY = "8"
 
     /** Message constants for communication. */
+    const val MSG_QUERY_PROFILE = 16
+    const val MSG_TUNNEL_STALLED = 17
+    const val MSG_STOP_UNCONFIRMED = 18
+    const val MSG_RECOVERING = 19
     const val MSG_REGISTER_CLIENT = 1
     const val MSG_STATE_RUNNING = 11
     const val MSG_STATE_NOT_RUNNING = 12
@@ -218,6 +222,7 @@ object AppConfig {
     const val MSG_SUB_UPDATE_START = 8
     const val MSG_SUB_UPDATE_CANCEL = 81
     const val MSG_SUB_UPDATED = 82
+    const val MSG_SUB_FAILURE = 83
 
     /** Notification channel IDs and names. */
     // Use a new ID because Android does not let an app raise an existing channel's importance.

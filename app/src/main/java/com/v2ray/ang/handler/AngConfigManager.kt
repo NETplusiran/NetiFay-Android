@@ -448,7 +448,14 @@ object AngConfigManager {
         return try {
             val subscriptions = MmkvManager.decodeSubscriptions()
             subscriptions.fold(SubscriptionUpdateResult()) { acc, subscription ->
-                acc + updateConfigViaSub(subscription)
+                val result = try {
+                    updateConfigViaSub(subscription)
+                } catch (e: Exception) {
+                    LogUtil.e(AppConfig.TAG, "Unable to update subscription ${subscription.guid}", e)
+                    SubscriptionUpdateResult(failureCount = 1)
+                }
+                if (result.successCount > 0) SubscriptionUpdater.rescheduleUpdated(subscription.guid)
+                acc + result
             }
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Failed to update config via all subscriptions", e)
@@ -462,7 +469,7 @@ object AngConfigManager {
      * @param it The subscription item.
      * @return Subscription update result.
      */
-    fun updateConfigViaSub(it: SubscriptionCache): SubscriptionUpdateResult {
+    fun updateConfigViaSub(it: SubscriptionCache, onCall: (okhttp3.Call) -> Unit = {}, active: () -> Boolean = { true }): SubscriptionUpdateResult {
         try {
             // Check if disabled
             if (!it.subscription.enabled) {
@@ -511,13 +518,13 @@ object AngConfigManager {
                         proxyUsername = proxyUsername,
                         proxyPassword = proxyPassword
                     ),
-                    onMetadata = metadata
+                    onCall = onCall, onMetadata = metadata
                 )
             } catch (e: Exception) {
                 LogUtil.e(AppConfig.TAG, "Subscription proxy request failed (${e.javaClass.simpleName})")
                 ""
             }
-            if (configText.isEmpty()) {
+            if (configText.isEmpty() && active()) {
                 configText = try {
                     HttpUtil.getUrlContentWithUserAgent(
                         UrlContentRequest(
@@ -525,14 +532,14 @@ object AngConfigManager {
                             userAgent = userAgent,
                             requestHeaders = requestHeaders
                         ),
-                        onMetadata = metadata
+                        onCall = onCall, onMetadata = metadata
                     )
                 } catch (e: Exception) {
                     LogUtil.e(AppConfig.TAG, "Direct subscription request failed (${e.javaClass.simpleName})")
                     ""
                 }
             }
-            if (configText.isEmpty()) {
+            if (configText.isEmpty() || !active()) {
                 return SubscriptionUpdateResult(failureCount = 1)
             }
 
@@ -543,7 +550,7 @@ object AngConfigManager {
                     ?: uriFragmentOrHost(it.subscription.url)
             } else null
             val count = MmkvManager.commitSubscriptionUpdate(it.guid, it.subscription, usage, title) {
-                parseConfigViaSub(configText, it.guid, false)
+                if (active()) parseConfigViaSub(configText, it.guid, false) else 0
             }
             if (count > 0) {
                 LogUtil.i(AppConfig.TAG, "Subscription updated: $count configs")

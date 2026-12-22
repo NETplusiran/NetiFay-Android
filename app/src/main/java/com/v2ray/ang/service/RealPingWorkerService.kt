@@ -46,6 +46,7 @@ class RealPingWorkerService(
     private val context: Context,
     private val guids: List<String>,
     private val onlyTcp: Boolean = false,
+    private val confirmFailures: Boolean = false,
     private val onEvent: (RealPingEvent) -> Unit = {}
 ) {
     private val job = SupervisorJob()
@@ -57,17 +58,29 @@ class RealPingWorkerService(
     private val totalCount = AtomicInteger(0)
 
     fun start() {
+        val results = java.util.concurrent.ConcurrentHashMap<String, Long>()
+        val incomplete = java.util.concurrent.atomic.AtomicBoolean()
         val jobs = guids.map { guid ->
             totalCount.incrementAndGet()
             scope.launch {
                 runningCount.incrementAndGet()
                 try {
-                    val result = if (onlyTcp) startTcping(guid) else startRealPing(guid)
+                    var result = if (onlyTcp) startTcping(guid) else startRealPing(guid)
+                    if (confirmFailures && !onlyTcp && requiresConfirmation(result) && scope.isActive) {
+                        kotlinx.coroutines.delay(750L)
+                        result = startRealPing(guid)
+                    }
+                    if (result == 0L) result = -1L
+                    if (confirmFailures && !onlyTcp) results[guid] = result
                     if (scope.isActive) {
                         onEvent(RealPingEvent.Result(guid, result))
                     }
-                } catch (_: Throwable) {
-                    // ignore
+                } catch (cancelled: CancellationException) {
+                    if (scope.isActive) incomplete.set(true)
+                    throw cancelled
+                } catch (failure: Exception) {
+                    incomplete.set(true)
+                    com.v2ray.ang.util.LogUtil.e(com.v2ray.ang.AppConfig.TAG, "Ping failed for $guid", failure)
                 } finally {
                     val count = totalCount.decrementAndGet()
                     val left = runningCount.decrementAndGet()
@@ -82,7 +95,8 @@ class RealPingWorkerService(
             try {
                 joinAll(*jobs.toTypedArray())
                 if (isActive) {
-                    onEvent(RealPingEvent.Finish("0"))
+                    onEvent(if (incomplete.get()) RealPingEvent.Finish("incomplete")
+                    else RealPingEvent.Finish("0", confirmedFailures(results)))
                 }
             } catch (_: CancellationException) {
                 // If cancelled, don't send finish event to avoid confusion
@@ -93,6 +107,7 @@ class RealPingWorkerService(
     }
 
     fun cancel() {
+        job.invokeOnCompletion { close() }
         job.cancel()
     }
 
@@ -108,21 +123,7 @@ class RealPingWorkerService(
         val retFailure = -1L
 
         val config = MmkvManager.decodeServerConfig(guid) ?: return retFailure
-        if (!config.configType.isComplexType()
-            && config.configType != EConfigType.HYSTERIA2
-            && config.configType != EConfigType.WIREGUARD
-            && config.alpn?.startsWith("h3") != true
-            && config.server.isNotNullEmpty()
-            && config.serverPort?.toIntOrNull() != null
-        ) {
-            val url = config.server.orEmpty()
-            val port = config.serverPort.orEmpty().toInt()
-            val tcpTime = SpeedtestManager.socketConnectTime(url, port, 1000)
-            if (tcpTime <= -1L) {
-                return retFailure
-            }
-        }
-
+        // Let the protocol-specific test decide. A separate TCP probe rejects slow and UDP endpoints.
         val configResult = CoreConfigManager.getV2rayConfig4Speedtest(context, guid)
         if (!configResult.status) {
             return retFailure

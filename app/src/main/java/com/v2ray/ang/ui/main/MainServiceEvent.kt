@@ -5,7 +5,11 @@ import com.v2ray.ang.dto.RealPingResult
 import com.v2ray.ang.dto.TrafficTick
 
 sealed class MainServiceEvent {
+    data object SubscriptionFailed : MainServiceEvent()
     data object SubscriptionsChanged : MainServiceEvent()
+    data object StopUnconfirmed : MainServiceEvent()
+    data object Recovering : MainServiceEvent()
+    data object TunnelStalled : MainServiceEvent()
     data object StateRunning : MainServiceEvent()
     data object StateNotRunning : MainServiceEvent()
     data object StateStartSuccess : MainServiceEvent()
@@ -16,6 +20,6 @@ sealed class MainServiceEvent {
     data class MeasureDelayCancelled(val requestId: String) : MainServiceEvent()
     data class MeasureConfigSuccess(val result: RealPingResult, val requestId: String) : MainServiceEvent()
     data class MeasureConfigNotify(val progress: String, val requestId: String) : MainServiceEvent()
-    data class MeasureConfigFinish(val requestId: String) : MainServiceEvent()
+    data class MeasureConfigFinish(val requestId: String, val incomplete: Boolean = false) : MainServiceEvent()
     data class MeasureConfigCancelled(val requestId: String) : MainServiceEvent()
 }

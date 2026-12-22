@@ -52,7 +52,7 @@ class SubscriptionUpdateService : Service() {
 
     override fun onDestroy() {
         LogUtil.i(AppConfig.TAG, "SubscriptionUpdateService is being destroyed")
-        val snapshot = ArrayList(activeWorkers)
+        val snapshot = synchronized(activeWorkers) { activeWorkers.toList() }
         snapshot.forEach { it.cancel() }
         activeWorkers.clear()
         serviceJob.cancel()
@@ -97,10 +97,15 @@ class SubscriptionUpdateService : Service() {
             updateSemaphore.withPermit {
                 try {
                     message.subIds.forEach { subId ->
-                        updateSingle(subId, message.forcedUpdate, message.alreadyDownloaded)
+                        try {
+                            updateSingle(subId, message)
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            LogUtil.e(AppConfig.TAG, "Subscription update failed for $subId", e)
+                            com.v2ray.ang.helper.MessageHelper.sendMsg2UI(this@SubscriptionUpdateService, AppConfig.MSG_SUB_FAILURE, subId)
+                        }
                     }
-                } catch (e: Exception) {
-                    LogUtil.e(AppConfig.TAG, "SubscriptionUpdateService update failed", e)
                 } finally {
                     if (runningTasks.decrementAndGet() == 0 && activeWorkers.isEmpty()) {
                         NotificationHelper.stopForeground(this@SubscriptionUpdateService)
@@ -111,7 +116,7 @@ class SubscriptionUpdateService : Service() {
         }
     }
 
-    private suspend fun updateSingle(subId: String, forcedUpdate: Boolean, alreadyDownloaded: Boolean) {
+    private suspend fun updateSingle(subId: String, options: SubscriptionUpdateMessage) {
         val subItem = MmkvManager.decodeSubscription(subId) ?: return
         if (!subItem.enabled || subItem.url.isEmpty()) {
             return
@@ -126,24 +131,28 @@ class SubscriptionUpdateService : Service() {
             content = getString(R.string.subscription_update_updating, subItem.remarks)
         )
 
-        if (!alreadyDownloaded && (forcedUpdate || MmkvManager.decodeSettingsBool(AppConfig.PREF_UPDATE_SUBSCRIPTION, false))) {
-            if (AngConfigManager.updateConfigViaSub(sub).successCount == 0) return
+        if (!options.alreadyDownloaded && options.forcedUpdate) {
+            if (AngConfigManager.updateConfigViaSub(sub).successCount == 0) {
+                com.v2ray.ang.helper.MessageHelper.sendMsg2UI(this, AppConfig.MSG_SUB_FAILURE, subId)
+                return
+            }
+            com.v2ray.ang.handler.SubscriptionUpdater.rescheduleUpdated(subId)
             com.v2ray.ang.helper.MessageHelper.sendMsg2UI(this, AppConfig.MSG_SUB_UPDATED, subId)
         }
 
-        if (MmkvManager.decodeSettingsBool(AppConfig.PREF_AUTO_TEST_AFTER_UPDATE_SUBSCRIPTION, false)) {
-            testSubscriptionServers(sub)
+        if (options.test) {
+            val failures = testSubscriptionServers(sub, options.remove)
 
-            if (MmkvManager.decodeSettingsBool(AppConfig.PREF_AUTO_REMOVE_INVALID_AFTER_TEST, false)) {
+            if (failures.isNotEmpty() && options.remove) {
                 LogUtil.i(AppConfig.TAG, "SubscriptionUpdateService: removing invalid servers for ${subItem.remarks}")
                 showNotification(
                     context = this,
                     titleResId = R.string.title_del_invalid_config,
                     content = subItem.remarks
                 )
-                AngConfigManager.removeInvalidServer(subId)
+                AngConfigManager.removeInvalidServer(subId, failures)
             }
-            if (MmkvManager.decodeSettingsBool(AppConfig.PREF_AUTO_SORT_AFTER_TEST, false)) {
+            if (options.sort) {
                 LogUtil.i(AppConfig.TAG, "SubscriptionUpdateService: sorting servers for ${subItem.remarks}")
                 showNotification(
                     context = this,
@@ -158,7 +167,7 @@ class SubscriptionUpdateService : Service() {
         LogUtil.i(AppConfig.TAG, "SubscriptionUpdateService: Finished ${subItem.remarks}")
     }
 
-    private suspend fun testSubscriptionServers(sub: SubscriptionCache) {
+    private suspend fun testSubscriptionServers(sub: SubscriptionCache, confirm: Boolean): List<String> {
         val subId = sub.guid
         LogUtil.i(AppConfig.TAG, "SubscriptionUpdateService: starting test phase for ${sub.subscription.remarks}")
         showNotification(
@@ -169,26 +178,27 @@ class SubscriptionUpdateService : Service() {
 
         val guids = MmkvManager.decodeServerList(subId)
         if (guids.isNotEmpty()) {
-            val deferred = CompletableDeferred<Unit>()
+            val deferred = CompletableDeferred<List<String>>()
             lateinit var worker: RealPingWorkerService
             worker = RealPingWorkerService(
                 context = this,
                 guids = guids,
+                confirmFailures = confirm,
                 onEvent = { event ->
-                    handleWorkerEvent(event, sub.subscription.remarks) {
+                    handleWorkerEvent(event, sub.subscription.remarks) { failures ->
                         activeWorkers.remove(worker)
-                        deferred.complete(Unit)
+                        deferred.complete(failures)
                     }
                 }
             )
             activeWorkers.add(worker)
             worker.start()
-            deferred.await()
-            LogUtil.i(AppConfig.TAG, "SubscriptionUpdateService: test phase finished for ${sub.subscription.remarks}")
+            return deferred.await()
         }
+        return emptyList()
     }
 
-    private fun handleWorkerEvent(event: RealPingEvent, remarks: String, onWorkerDone: () -> Unit) {
+    private fun handleWorkerEvent(event: RealPingEvent, remarks: String, onWorkerDone: (List<String>) -> Unit) {
         when (event) {
             is RealPingEvent.Progress -> {
                 val notificationText = getString(
@@ -209,7 +219,10 @@ class SubscriptionUpdateService : Service() {
             }
 
             is RealPingEvent.Finish -> {
-                onWorkerDone()
+                if (event.status != "0") {
+                    com.v2ray.ang.helper.MessageHelper.sendMsg2UI(this, AppConfig.MSG_SUB_FAILURE, "")
+                }
+                onWorkerDone(event.confirmedFailures)
             }
         }
     }

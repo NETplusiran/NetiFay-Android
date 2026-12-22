@@ -9,11 +9,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GroupScopeTest {
+    @Test fun optOutKeepsCachedServersWithoutContactingProvider() = kotlinx.coroutines.runBlocking {
+        val disabled = sub("b").apply { subscription.autoUpdate = false }
+        val targets = autoPingTargets(listOf(disabled), { error("unexpected refresh") }, { listOf("cached") })
+        assertEquals(AutoPingTargets(listOf("cached")), targets)
+    }
+
     private fun sub(id: String) = com.v2ray.ang.dto.entities.SubscriptionCache(
         id, com.v2ray.ang.dto.entities.SubscriptionItem(url = "https://example.invalid/$id")
     )
 
-    @Test fun firstPassIncludesManualAndEverySubscriptionWithoutRefresh() {
+    @Test fun firstPassIncludesManualAndEverySubscriptionWithoutRefresh() = kotlinx.coroutines.runBlocking {
         val ids = listOf("manual", "a1", "b1")
         val targets = autoPingTargets(listOf(sub("a"), sub("b")), { error("early refresh") },
             { assertEquals(ALL_GROUP, it); ids })
@@ -34,7 +40,7 @@ class GroupScopeTest {
         assertNull(retry.fastest)
     }
 
-    @Test fun retryUpdatesAllSubscriptionsAndKeepsManualAndCachedServers() {
+    @Test fun retryUpdatesAllSubscriptionsAndKeepsManualAndCachedServers() = kotlinx.coroutines.runBlocking {
         val updated = mutableListOf<String>()
         val targets = autoPingTargets(listOf(sub("a"), sub("b"), sub(ALL_GROUP)),
             { updated.add(it.guid); it.guid == "a" },
@@ -43,7 +49,7 @@ class GroupScopeTest {
         assertEquals(AutoPingTargets(listOf("manual", "fresh-a", "saved-b"), true), targets)
     }
 
-    @Test fun manualOnlyDoesNotRefreshAndFailedUpdatesRetainSavedProfiles() {
+    @Test fun manualOnlyDoesNotRefreshAndFailedUpdatesRetainSavedProfiles() = kotlinx.coroutines.runBlocking {
         val manual = autoPingTargets(emptyList(), { error("refresh") }, { listOf("manual") })
         assertFalse(manual.canRefresh)
         val failed = autoPingTargets(listOf(sub("a")), { false }, { listOf("saved") }, retry = true)

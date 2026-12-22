@@ -636,7 +636,9 @@
     <string name="net_drawer_channel">Our channel</string>
     <string name="net_drawer_bot">Get servers via bot</string>
     <string name="net_drawer_project">Project on GitHub</string>
-    <string name="net_drawer_about">About us</string>
+    <string name="net_share_app">Share app</string>
+    <string name="net_camera_failed">Camera unavailable. Retry or select a QR image.</string>
+    <string name="net_asset_summary">Updated %1$d files. Failed downloads (%2$d)</string>
     <string name="net_drawer_help">Help</string>
     <string name="net_apk_invalid">Installation blocked. The package, version or signature does not match.</string>
     <string name="net_apk_failed">Download failed. Check your connection and free storage, then try again.</string>
@@ -663,10 +665,20 @@
     <string name="net_mode_label">Connection mode</string>
     <string name="net_mode_auto">Automatic</string>
     <string name="net_mode_manual">Manual</string>
-    <string name="net_mode_fastest">Automatic · Lowest real latency</string>
+    <string name="net_mode_fastest">Automatic · Quick connect</string>
     <string name="net_finding_server">Searching for a server</string>
     <string name="net_mode_pick">Manual · You choose</string>
     <string name="net_no_responsive_server">No server responded. Try again.</string>
     <string name="net_group_ping_all">Ping all servers in this group</string>
     <string name="net_auto_cached_sub">Update failed. Using the fastest saved server.</string>
+    <string name="net_mode_quick">Quick</string>
+    <string name="net_mode_optimal">Optimal</string>
+    <string name="net_mode_quick_option">Quick · Suitable ping</string>
+    <string name="net_mode_optimal_option">Optimal · Lowest real latency</string>
+    <string name="net_sub_enabled_count">%1$d of %2$d enabled</string>
+    <string name="net_sub_scheduled_count">Auto-update enabled for %1$d</string>
+    <string name="net_sub_update_all">Update all</string>
+    <string name="net_sub_last_sync">Last updated · %1$s</string>
+    <string name="net_sub_never">Not updated yet</string>
+    <string name="net_sub_drag">Hold and drag to reorder</string>
 </resources>

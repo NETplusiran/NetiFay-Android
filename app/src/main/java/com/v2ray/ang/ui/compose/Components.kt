@@ -313,6 +313,7 @@ fun ReorderableGridItem(
         modifier = Modifier
             .fillMaxWidth()
             .then(with(scope) { reorderableDragHandle() }),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
         shadowElevation = elevation
     ) {
         content()

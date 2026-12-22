@@ -21,6 +21,7 @@ internal class UpdateInstaller(
         androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
     ) {
         if (Build.VERSION.SDK_INT < 26 || activity.packageManager.canRequestPackageInstalls()) install()
+        else android.widget.Toast.makeText(activity, R.string.net_install_permission, android.widget.Toast.LENGTH_LONG).show()
     }
 
     fun install(): Unit = with(activity) {

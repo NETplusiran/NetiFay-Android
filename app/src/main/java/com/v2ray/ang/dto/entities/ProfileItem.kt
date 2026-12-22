@@ -4,6 +4,14 @@ import com.v2ray.ang.AppConfig
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.util.Utils
 
+data class ChainReference(
+    val guid: String,
+    val subscription: String,
+    val type: EConfigType,
+    val host: String?,
+    val port: String?
+)
+
 data class ProfileItem(
     val configVersion: Int = 4,
     val configType: EConfigType,
@@ -71,6 +79,7 @@ data class ProfileItem(
     var policyGroupTestOutbounds: Boolean? = null,
     var policyGroupFallbackTag: String? = null,
     var proxyChainProfiles: String? = null,
+    var chainReferences: List<ChainReference>? = null,
 
     var browserDialerMode: String? = null,
 ) {

@@ -1,7 +1,22 @@
 package com.v2ray.ang.ui.subscription
 
 import android.content.Intent
-import android.os.Bundle
+import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Surface
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.v2ray.ang.ui.compose.LocalDarkTheme
+import com.v2ray.ang.ui.compose.reorderableDragHandle
+import com.v2ray.ang.ui.main.SubscriptionDetails
+import com.v2ray.ang.dto.entities.SubscriptionItem
 import androidx.activity.viewModels
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
@@ -32,7 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -42,20 +57,143 @@ import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.extension.toast
 import com.v2ray.ang.handler.MmkvManager
-import com.v2ray.ang.handler.MmkvManager.rememberMmkvBool
+import androidx.compose.runtime.saveable.rememberSaveable
 import com.v2ray.ang.ui.base.BaseComponentActivity
 import com.v2ray.ang.ui.compose.AppTopBar
 import com.v2ray.ang.ui.compose.DeleteConfirmDialog
-import com.v2ray.ang.ui.compose.ItemDivider
+import androidx.compose.material3.HorizontalDivider
 import com.v2ray.ang.ui.compose.NavigationBarsBottomPadding
 import com.v2ray.ang.ui.compose.QRCodeDialog
-import com.v2ray.ang.ui.compose.ReorderableListItem
+import androidx.compose.material3.LinearProgressIndicator
 import com.v2ray.ang.ui.compose.SelectListDialog
 import com.v2ray.ang.ui.compose.SettingsSwitchItem
 import com.v2ray.ang.ui.compose.verticalScrollbar
 import com.v2ray.ang.util.Utils
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
+
+@Composable
+private fun SubscriptionOverview(
+    total: Int, enabled: Int, scheduled: Int, loading: Boolean,
+    add: () -> Unit, update: () -> Unit
+) {
+    val empty = total == 0
+    val blue = if (LocalDarkTheme.current) Color(0xFF143476) else Color(0xFF073DB0)
+    Row(
+        Modifier.fillMaxWidth().background(
+            Brush.linearGradient(listOf(blue, Color(0xFF0664CE))), RoundedCornerShape(24.dp)
+        ).padding(18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Box(Modifier.size(70.dp), contentAlignment = Alignment.Center) {
+            androidx.compose.material3.CircularProgressIndicator(
+                progress = { if (empty) 0f else enabled.toFloat() / total },
+                modifier = Modifier.fillMaxSize(), color = Color(0xFF65ECDC),
+                trackColor = Color.White.copy(alpha = .23f), strokeWidth = 5.dp, strokeCap = StrokeCap.Round
+            )
+            if (empty) Icon(painterResource(R.drawable.ic_subscriptions_24dp), null, tint = Color.White)
+            else Text(total.toString(), color = Color.White, style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold, maxLines = 1)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(if (empty) stringResource(R.string.title_update_subscription_no_subscription)
+                else stringResource(R.string.net_sub_enabled_count, enabled, total),
+                color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            if (!empty) Text(stringResource(R.string.net_sub_scheduled_count, scheduled),
+                color = Color.White.copy(alpha = .92f), style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.height(2.dp))
+            Surface(onClick = if (empty) add else update, enabled = !loading,
+                color = Color.White, contentColor = Color(0xFF0649B5), shape = RoundedCornerShape(14.dp)) {
+                Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(painterResource(if (empty) R.drawable.ic_add_24dp else R.drawable.ic_srv_refresh),
+                        null, Modifier.size(19.dp))
+                    Text(stringResource(if (empty) R.string.acc_add_subscription else R.string.net_sub_update_all),
+                        style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SubscriptionCard(
+    sub: SubscriptionItem, dragging: Boolean, handle: Modifier, loading: Boolean,
+    open: () -> Unit, toggle: (Boolean) -> Unit, refresh: () -> Unit,
+    edit: () -> Unit, share: () -> Unit, remove: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val accent = if (LocalDarkTheme.current) Color(0xFF83C6FF) else Color(0xFF065CE9)
+    val remote = sub.url.isNotBlank()
+    val host = remember(sub.url) { android.net.Uri.parse(sub.url).host.orEmpty() }
+    val fallbackName = stringResource(R.string.title_sub_setting)
+    val name = sub.remarks.ifBlank { host.ifBlank { fallbackName } }
+    val last = if (sub.lastUpdated > 0)
+        stringResource(R.string.net_sub_last_sync, Utils.formatTimestamp(sub.lastUpdated))
+    else stringResource(R.string.net_sub_never)
+    Surface(
+        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp),
+        border = BorderStroke(1.dp, if (dragging) accent else colors.outlineVariant.copy(alpha = .55f)),
+        color = colors.surface, shadowElevation = if (dragging) 8.dp else 0.dp
+    ) {
+        Column {
+            Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 12.dp, top = 12.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                val dragLabel = stringResource(R.string.net_sub_drag)
+                Box(Modifier.size(48.dp).background(accent.copy(alpha = .1f), RoundedCornerShape(15.dp))
+                    .then(handle).semantics { contentDescription = dragLabel }, contentAlignment = Alignment.Center) {
+                    Icon(painterResource(R.drawable.ic_subscriptions_24dp), null,
+                        tint = if (sub.enabled) accent else colors.onSurfaceVariant)
+                }
+                Column(Modifier.weight(1f).clickable(onClick = open).heightIn(min = 48.dp),
+                    verticalArrangement = Arrangement.Center) {
+                    Text(name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (host.isNotBlank() && host != name) Text(host, color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Switch(checked = sub.enabled, onCheckedChange = toggle,
+                    modifier = Modifier.semantics { contentDescription = name },
+                    colors = SwitchDefaults.colors(checkedTrackColor = accent, checkedThumbColor = colors.surface))
+            }
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (remote) Text(last, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                sub.usage?.let { usage ->
+                    SubscriptionDetails(usage)
+                    val total = usage.total
+                    val left = usage.remaining
+                    if (total != null && total > 0 && left != null) {
+                        val fraction = (left.toFloat() / total).coerceIn(0f, 1f)
+                        LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth(),
+                            color = if (fraction < .1f) colors.error else accent,
+                            trackColor = accent.copy(alpha = .12f))
+                    }
+                }
+            }
+            HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = colors.outlineVariant.copy(alpha = .55f))
+            Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly) {
+                if (remote) {
+                    IconButton(onClick = refresh, enabled = sub.enabled && !loading) {
+                        Icon(painterResource(R.drawable.ic_srv_refresh), stringResource(R.string.title_sub_update),
+                            tint = if (sub.enabled && !loading) accent else colors.onSurface.copy(alpha = .38f))
+                    }
+                    IconButton(onClick = share) {
+                        Icon(painterResource(R.drawable.ic_share_24dp), stringResource(R.string.acc_share_subscription), tint = accent)
+                    }
+                }
+                IconButton(onClick = edit) {
+                    Icon(painterResource(R.drawable.ic_edit_24dp), stringResource(R.string.acc_edit), tint = accent)
+                }
+                IconButton(onClick = remove) {
+                    Icon(painterResource(R.drawable.ic_delete_24dp), stringResource(R.string.acc_delete), tint = colors.error)
+                }
+            }
+        }
+    }
+}
 
 private enum class SubscriptionShareAction(@StringRes val labelRes: Int) {
     QRCode(R.string.share_subscription_qrcode),
@@ -73,9 +211,7 @@ class SubSettingActivity : BaseComponentActivity() {
     }
     private val viewModel: SubscriptionsViewModel by viewModels()
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-    }
+
 
     @Composable
     override fun ScreenContent() {
@@ -92,8 +228,7 @@ class SubSettingActivity : BaseComponentActivity() {
             onRemoveSub = { subId -> removeSub(subId) },
             onShareQRCode = viewModel::shareQRCode,
             onShareClipboard = { url ->
-                Utils.setClipboard(this, url)
-                toast(getString(R.string.toast_success))
+                toast(if (Utils.trySetClipboard(this, url)) R.string.toast_success else R.string.toast_failure)
             }
         )
     }
@@ -135,7 +270,8 @@ fun SubSettingScreen(
 
     val lazyListState = rememberLazyListState()
     val reorderableState = rememberReorderableLazyListState(lazyListState) { from, to ->
-        viewModel.move(from.index, to.index)
+        // The overview occupies the first lazy item and cannot be reordered.
+        if (from.index > 0 && to.index > 0) viewModel.move(from.index - 1, to.index - 1)
     }
 
     Scaffold(
@@ -151,115 +287,46 @@ fun SubSettingScreen(
                     IconButton(onClick = onAddClick) {
                         Icon(painterResource(R.drawable.ic_add_24dp), contentDescription = stringResource(R.string.acc_add_subscription))
                     }
-                    IconButton(onClick = { showUpdateDialog = true }) {
-                        Icon(painterResource(R.drawable.ic_restore_24dp), contentDescription = stringResource(R.string.acc_update_subscriptions))
+                    if (subscriptions.isNotEmpty()) {
+                        IconButton(enabled = !isLoading, onClick = { showUpdateDialog = true }) {
+                            Icon(painterResource(R.drawable.ic_srv_refresh), stringResource(R.string.acc_update_subscriptions))
+                        }
                     }
                 }
             )
         }
     ) { innerPadding ->
+        val dark = LocalDarkTheme.current
+        val bottom = NavigationBarsBottomPadding().calculateBottomPadding()
         LazyColumn(
             state = lazyListState,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
+            modifier = Modifier.fillMaxSize().padding(innerPadding)
+                .background(if (dark) MaterialTheme.colorScheme.background else Color(0xFFF3F6FC))
                 .verticalScrollbar(lazyListState),
-            contentPadding = NavigationBarsBottomPadding()
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = bottom + 24.dp)
         ) {
-            itemsIndexed(
-                items = subscriptions,
-                key = { _, item -> item.guid }
-            ) { _, subCache ->
-                ReorderableItem(reorderableState, key = subCache.guid) { isDragging ->
-                    ReorderableListItem(
-                        scope = this,
-                        isDragging = isDragging
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .then(
-                                    if (onSubClick != null) Modifier.clickable {
-                                        onSubClick(subCache.guid)
-                                    } else Modifier
-                                )
-                                .padding(horizontal = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = subCache.subscription.remarks,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                if (subCache.subscription.url.isNotEmpty()) {
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = subCache.subscription.url,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = Utils.formatTimestamp(subCache.subscription.lastUpdated),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-
-                            Column(
-                                horizontalAlignment = Alignment.End,
-                                modifier = Modifier.padding(start = 8.dp)
-                            ) {
-                                Row {
-                                    if (subCache.subscription.url.isNotEmpty()) {
-                                        IconButton(onClick = {
-                                            shareTarget = Pair(subCache.guid, subCache.subscription.url)
-                                        }) {
-                                            Icon(
-                                                painter = painterResource(R.drawable.ic_share_24dp),
-                                                contentDescription = stringResource(R.string.acc_share_subscription)
-                                            )
-                                        }
-                                    }
-                                    IconButton(onClick = { onEditSub(subCache.guid) }) {
-                                        Icon(
-                                            painter = painterResource(R.drawable.ic_edit_24dp),
-                                            contentDescription = stringResource(R.string.acc_edit)
-                                        )
-                                    }
-                                    IconButton(onClick = {
-                                        if (confirmRemove) removeTarget = subCache.guid
-                                        else onRemoveSub(subCache.guid)
-                                    }) {
-                                        Icon(
-                                            painter = painterResource(R.drawable.ic_delete_24dp),
-                                            contentDescription = stringResource(R.string.acc_delete)
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Switch(
-                                    checked = subCache.subscription.enabled,
-                                    onCheckedChange = { checked ->
-                                        val updated = subCache.subscription.copy()
-                                        updated.enabled = checked
-                                        viewModel.update(subCache.guid, updated)
-                                    },
-                                    modifier = Modifier.scale(0.7f),
-                                    colors = SwitchDefaults.colors(
-                                        checkedThumbColor = MaterialTheme.colorScheme.onSecondary,
-                                        checkedTrackColor = MaterialTheme.colorScheme.secondary
-                                    )
-                                )
-                            }
+            item(key = "subscription-overview") {
+                SubscriptionOverview(
+                    subscriptions.size, subscriptions.count { it.subscription.enabled },
+                    subscriptions.count { it.subscription.enabled && it.subscription.autoUpdate && it.subscription.url.isNotBlank() },
+                    isLoading, onAddClick, { showUpdateDialog = true }
+                )
+            }
+            itemsIndexed(subscriptions, key = { _, item -> item.guid }) { _, cache ->
+                ReorderableItem(reorderableState, key = cache.guid) { dragging ->
+                    val sub = cache.subscription
+                    SubscriptionCard(
+                        sub, dragging, reorderableDragHandle(), isLoading,
+                        open = { (onSubClick ?: onEditSub)(cache.guid) },
+                        toggle = { viewModel.update(cache.guid, sub.copy(enabled = it)) },
+                        refresh = { viewModel.updateOne(cache.guid) },
+                        edit = { onEditSub(cache.guid) },
+                        share = { shareTarget = cache.guid to sub.url },
+                        remove = {
+                            if (confirmRemove) removeTarget = cache.guid else onRemoveSub(cache.guid)
                         }
-                    }
-                    ItemDivider()
+                    )
                 }
             }
         }
@@ -302,17 +369,17 @@ fun SubSettingScreen(
 
     if (showUpdateDialog) {
 
-        var updateSubscription by rememberMmkvBool(AppConfig.PREF_UPDATE_SUBSCRIPTION, false)
-        var autoTestAfterUpdateSubscription by rememberMmkvBool(AppConfig.PREF_AUTO_TEST_AFTER_UPDATE_SUBSCRIPTION, false)
-        var autoRemoveInvalidAfterTest by rememberMmkvBool(AppConfig.PREF_AUTO_REMOVE_INVALID_AFTER_TEST, false)
-        var autoSortAfterTest by rememberMmkvBool(AppConfig.PREF_AUTO_SORT_AFTER_TEST, false)
+        var updateSubscription by rememberSaveable { mutableStateOf(viewModel.option(AppConfig.PREF_UPDATE_SUBSCRIPTION)) }
+        var autoTestAfterUpdateSubscription by rememberSaveable { mutableStateOf(viewModel.option(AppConfig.PREF_AUTO_TEST_AFTER_UPDATE_SUBSCRIPTION)) }
+        var autoRemoveInvalidAfterTest by rememberSaveable { mutableStateOf(viewModel.option(AppConfig.PREF_AUTO_REMOVE_INVALID_AFTER_TEST)) }
+        var autoSortAfterTest by rememberSaveable { mutableStateOf(viewModel.option(AppConfig.PREF_AUTO_SORT_AFTER_TEST)) }
 
         AlertDialog(
             onDismissRequest = { showUpdateDialog = false },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     SettingsSwitchItem(
-                        title = stringResource(R.string.title_sub_update),
+                        title = stringResource(R.string.acc_update_subscriptions),
                         checked = updateSubscription,
                         onCheckedChange = { updateSubscription = it }
                     )
@@ -339,7 +406,8 @@ fun SubSettingScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(enabled = updateSubscription || autoTestAfterUpdateSubscription, onClick = {
+                    if (!viewModel.saveOptions(updateSubscription, autoTestAfterUpdateSubscription, autoRemoveInvalidAfterTest, autoSortAfterTest)) return@TextButton
                     showUpdateDialog = false
                     onSubUpdate()
                 }) {

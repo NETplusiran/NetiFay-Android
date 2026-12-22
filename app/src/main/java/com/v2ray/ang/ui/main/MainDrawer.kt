@@ -35,7 +35,7 @@ enum class MainDestination(@DrawableRes val iconRes: Int, @StringRes val labelRe
     Logcat(R.drawable.ic_logcat_24dp, R.string.title_logcat),
     CheckUpdate(R.drawable.ic_drawer_update, R.string.update_check_for_update),
     BackupRestore(R.drawable.ic_drawer_backup, R.string.title_configuration_backup_restore),
-    About(R.drawable.ic_drawer_about, R.string.net_drawer_about),
+    ShareApp(R.drawable.ic_share_24dp, R.string.net_share_app),
     Store(R.drawable.ic_drawer_bot, R.string.net_drawer_bot)
 }
 
@@ -47,7 +47,7 @@ private val primaryDrawerItems = listOf(
     MainDestination.BackupRestore
 )
 
-private val helpItems = listOf(MainDestination.About)
+private val helpItems = listOf(MainDestination.ShareApp)
 
 @Composable
 fun MainDrawerContent(
@@ -159,7 +159,7 @@ private fun DrawerSection(@StringRes title: Int, entries: List<MainDestination>,
                         MainDestination.BackupRestore -> if (dark) Color(0xFF58E4C9) else Color(0xFF007E71)
                         MainDestination.Project -> if (dark) Color(0xFFDEEBFF) else Color(0xFF203047)
                         MainDestination.Channel -> if (dark) Color(0xFF63DBFF) else Color(0xFF007FA9)
-                        MainDestination.About -> if (dark) Color(0xFFBED3ED) else Color(0xFF506483)
+                        MainDestination.ShareApp -> if (dark) Color(0xFFBED3ED) else Color(0xFF506483)
                         else -> if (dark) Color(0xFF72B9FF) else Color(0xFF065CE9)
                     }
                     if (index > 0) HorizontalDivider(Modifier.padding(start = 64.dp, end = 16.dp),

@@ -17,35 +17,22 @@ internal object ProfileReplacement {
         if (currentSelection.isNullOrBlank()) return profiles.keys.first()
         if (selectedProfile == null) return null
 
-        if (selectedProfile.remarks.isNotBlank()) {
-            profiles.entries.firstOrNull { (_, candidate) ->
-                isSameText(candidate.remarks, selectedProfile.remarks) &&
-                        isSameText(candidate.server, selectedProfile.server) &&
-                        isSameText(candidate.serverPort, selectedProfile.serverPort) &&
-                        isSameText(candidate.password, selectedProfile.password)
-            }?.key?.let { return it }
-
-            profiles.entries.firstOrNull { (_, candidate) ->
-                isSameText(candidate.remarks, selectedProfile.remarks)
-            }?.key?.let { return it }
+        // A label alone is not an endpoint. Never silently switch countries or protocols.
+        if (selectedProfile.server.isNullOrBlank()) return null
+        val endpoints = profiles.entries.filter { (_, candidate) ->
+            candidate.configType == selectedProfile.configType &&
+                isSameText(candidate.server, selectedProfile.server) &&
+                candidate.serverPort.orEmpty().trim() == selectedProfile.serverPort.orEmpty().trim()
         }
+        val matching = endpoints.filter { (_, p) ->
+            // Ignore display metadata only. Transport, credentials and TLS must still agree.
+            p.copy(remarks = selectedProfile.remarks, addedTime = selectedProfile.addedTime,
+                description = selectedProfile.description, server = selectedProfile.server,
+                serverPort = selectedProfile.serverPort) == selectedProfile
+        }
+        return matching.singleOrNull { isSameText(it.value.remarks, selectedProfile.remarks) }?.key
+            ?: matching.singleOrNull()?.key
 
-        profiles.entries.firstOrNull { (_, candidate) ->
-            isSameText(candidate.server, selectedProfile.server) &&
-                    isSameText(candidate.serverPort, selectedProfile.serverPort) &&
-                    isSameText(candidate.password, selectedProfile.password)
-        }?.key?.let { return it }
-
-        profiles.entries.firstOrNull { (_, candidate) ->
-            isSameText(candidate.server, selectedProfile.server) &&
-                    isSameText(candidate.serverPort, selectedProfile.serverPort)
-        }?.key?.let { return it }
-
-        profiles.entries.firstOrNull { (_, candidate) ->
-            isSameText(candidate.server, selectedProfile.server)
-        }?.key?.let { return it }
-
-        return profiles.keys.firstOrNull()
     }
 
     /**

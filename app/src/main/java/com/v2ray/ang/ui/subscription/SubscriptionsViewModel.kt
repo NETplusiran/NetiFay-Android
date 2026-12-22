@@ -77,14 +77,19 @@ class SubscriptionsViewModel(application: Application) : BaseViewModel(applicati
                 maxOf(current.updateInterval, AppConfig.SUBSCRIPTION_MIN_INTERVAL_MINUTES)
             else current.updateInterval)
         }
-        if (!saved) { reload(); return }
+        if (!saved) {
+            reload()
+            toastError(R.string.toast_failure)
+            return
+        }
         // Schedules the periodic task when enabled, cancels it when disabled.
         SubscriptionUpdater.syncOne(subId = subId)
         reload()
     }
 
     fun update(subId: String, item: SubscriptionItem) {
-        MmkvManager.editSubscription(subId) { current -> current.copy(enabled = item.enabled) }
+        val saved = MmkvManager.editSubscription(subId) { current -> current.copy(enabled = item.enabled) }
+        if (!saved) toastError(R.string.toast_failure)
         reload()
     }
 
@@ -120,7 +125,7 @@ class SubscriptionsViewModel(application: Application) : BaseViewModel(applicati
             try {
                 val result = withContext(Dispatchers.IO) {
                     val cache = findFresh(subId) ?: return@withContext com.v2ray.ang.dto.SubscriptionUpdateResult(skipCount = 1)
-                    AngConfigManager.updateConfigViaSub(cache)
+                    AngConfigManager.updateConfigViaSub(cache).also { if (it.successCount > 0) SubscriptionUpdater.rescheduleUpdated(subId) }
                 }
                 when {
                     result.successCount > 0 -> toast(
@@ -143,6 +148,22 @@ class SubscriptionsViewModel(application: Application) : BaseViewModel(applicati
                 toastError(R.string.toast_failure)
             }
         }
+    }
+
+    fun option(key: String) = MmkvManager.decodeSettingsBool(key, false)
+
+    fun saveOptions(update: Boolean, test: Boolean, remove: Boolean, sort: Boolean): Boolean {
+        val options = listOf(
+            AppConfig.PREF_UPDATE_SUBSCRIPTION to update,
+            AppConfig.PREF_AUTO_TEST_AFTER_UPDATE_SUBSCRIPTION to test,
+            AppConfig.PREF_AUTO_REMOVE_INVALID_AFTER_TEST to remove,
+            AppConfig.PREF_AUTO_SORT_AFTER_TEST to sort
+        )
+        val old = options.map { it.first to option(it.first) }
+        if (options.all { (key, value) -> MmkvManager.encodeSettings(key, value) }) return true
+        old.forEach { (key, value) -> MmkvManager.encodeSettings(key, value) }
+        toastError(R.string.toast_failure)
+        return false
     }
 
     fun updateSubscriptions() {
@@ -201,7 +222,10 @@ class SubscriptionsViewModel(application: Application) : BaseViewModel(applicati
             return
         }
         val started = MessageHelper.sendMsg2SubscriptionService(app,
-            SubscriptionUpdateMessage(AppConfig.MSG_SUB_UPDATE_START, false, subIds))
+            SubscriptionUpdateMessage(AppConfig.MSG_SUB_UPDATE_START,
+                forcedUpdate = option(AppConfig.PREF_UPDATE_SUBSCRIPTION), subIds = subIds,
+                test = true, remove = option(AppConfig.PREF_AUTO_REMOVE_INVALID_AFTER_TEST),
+                sort = option(AppConfig.PREF_AUTO_SORT_AFTER_TEST)))
         if (started) toast(R.string.subscription_updater_job_tips) else toastError(R.string.toast_failure)
     }
 }

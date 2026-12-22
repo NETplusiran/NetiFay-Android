@@ -58,7 +58,7 @@ fun MainScreen(
 ) {
     val uiState by remember(mainViewModel) {
         mainViewModel.uiState.map { it.copy(traffic = TrafficUiState()) }.distinctUntilChanged()
-    }.collectAsStateWithLifecycle(initialValue = mainViewModel.uiState.value.copy(traffic = TrafficUiState()))
+    }.collectAsStateWithLifecycle(initialValue = MainUiState())
     val selectHint = androidx.compose.ui.res.stringResource(R.string.home_pick_config_hint)
     val snackbarHostState = androidx.compose.runtime.remember { androidx.compose.material3.SnackbarHostState() }
     val groups = uiState.groups
@@ -364,7 +364,8 @@ fun MainScreen(
                         ConnectionDashboard(mainViewModel, uiState, Modifier.padding(innerPadding),
                             subscriptions = subsList,
                             onToggle = {
-                                if (!uiState.isRunning && !uiState.connecting && !mainViewModel.automatic.value && uiState.selectedGuid.isNullOrBlank()) {
+                                if (uiState.findingServer) onAction(MainAction.CancelTesting)
+                                else if (!uiState.isRunning && !uiState.connecting && mainViewModel.connectionMode.value == ConnectionMode.MANUAL && uiState.selectedGuid.isNullOrBlank()) {
                                     selectedTab = MainTab.Servers
                                 } else onAction(MainAction.ToggleHomeService)
                             },

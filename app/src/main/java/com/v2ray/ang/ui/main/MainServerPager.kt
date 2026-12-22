@@ -155,7 +155,10 @@ private fun ServerListPage(
             state = gridState,
             modifier = Modifier
                 .fillMaxSize()
+                .padding(horizontal = 12.dp)
                 .verticalScrollbar(gridState),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = contentPadding
         ) {
             itemsIndexed(items = rows, key = { _, item -> item.guid }) { _, row ->
@@ -282,14 +285,17 @@ private fun ServerItemColumn(
     isSelected: Boolean,
     actions: ServerRowActions
 ) {
-    Column {
-        ServerListItem(
-            row = row,
-            isSelected = isSelected,
-            actions = actions
-        )
-        ItemDivider()
-    }
+    CompactServerCard(
+        guid = row.guid, name = row.remarks, protocol = row.typeDescription,
+        delay = row.testDelayMillis, selected = isSelected,
+        select = { actions.select(row.guid) },
+        edit = { actions.edit(row.guid, row.profile) },
+        ping = { actions.ping(row.guid) },
+        share = { actions.share(row.guid, row.profile) },
+        remove = { actions.remove(row.guid) },
+        details = listOf(row.subscriptionBadge.uppercase(), row.statistics)
+            .filter { it.isNotBlank() }.joinToString(" · ")
+    )
 }
 
 @Composable
@@ -298,7 +304,9 @@ private fun ServerListItem(
     isSelected: Boolean,
     actions: ServerRowActions
 ) {
-    val testResult = if (row.testDelayMillis == 0L) {
+    val testResult = if (row.testDelayMillis < 0L) {
+        stringResource(R.string.toast_failure)
+    } else if (row.testDelayMillis == 0L) {
         ""
     } else {
         stringResource(R.string.server_test_delay_value, row.testDelayMillis)
@@ -358,7 +366,7 @@ private fun ServerListItem(
             Spacer(modifier = Modifier.height(6.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(row.typeDescription, style = MaterialTheme.typography.bodySmall, color = colorConfigType, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(testResult, style = MaterialTheme.typography.bodySmall, color = if (row.testDelayMillis < 0L) colorPingRed else colorPing, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(testResult, style = MaterialTheme.typography.bodySmall, color = if (row.testDelayMillis !in 1L..500L) colorPingRed else colorPing, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

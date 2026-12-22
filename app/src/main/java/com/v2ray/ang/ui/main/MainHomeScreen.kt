@@ -51,9 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.zIndex
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
@@ -111,7 +109,7 @@ fun MainHomeScreen(
     onAction: (MainAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var collapsed by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    var collapsed by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
     val grid = rememberLazyGridState()
     val rows = groups.associate { group ->
         key(group.id) {
@@ -147,7 +145,6 @@ fun MainHomeScreen(
         LazyVerticalGrid(
             columns = GridCells.Fixed(if (doubleColumn) 2 else 1),
             state = grid,
-            horizontalArrangement = Arrangement.spacedBy(0.dp),
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
@@ -155,6 +152,7 @@ fun MainHomeScreen(
                 horizontal = 16.dp,
                 vertical = 0.dp
             ),
+            horizontalArrangement = Arrangement.spacedBy(if (doubleColumn) 8.dp else 0.dp),
             verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
             groups.forEach { group ->
@@ -187,7 +185,9 @@ fun MainHomeScreen(
                         ServerRow(
                             server = server,
                             compact = doubleColumn,
+                            first = index == 0,
                             last = index == servers.lastIndex,
+                            rowGap = if (doubleColumn && index >= 2) 8.dp else 0.dp,
                             divider = index > 0 && !doubleColumn && servers[index - 1].guid != selectedGuid,
                             isSelected = server.guid == selectedGuid,
                             onClick = {
@@ -244,7 +244,16 @@ fun ConnectionDashboard(viewModel: MainViewModel, state: MainUiState, modifier: 
         Column(Modifier.fillMaxSize().background(colors.background)
             .verticalScroll(rememberScrollState()).padding(vertical = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(gap)) {
-            StatusHeader(viewModel, state.isRunning, state.connecting, state.findingServer, state.startError, powerSize, gap, onToggle)
+            StatusHeader(viewModel, state.isRunning, state.connecting, state.findingServer, state.startError, powerSize, gap, onToggle, state)
+            if (state.autoFailure != null && !state.isRunning && !state.connecting && !state.findingServer) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.material3.Button(onClick = onToggle) { Text(stringResource(R.string.net_auto_retry)) }
+                    androidx.compose.material3.OutlinedButton(onClick = {
+                        viewModel.setConnectionMode(ConnectionMode.MANUAL)
+                        onServers()
+                    }) { Text(stringResource(R.string.net_auto_manual)) }
+                }
+            }
             androidx.compose.material3.Surface(onClick = onServers,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 shape = RoundedCornerShape(18.dp), border = androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant)) {
@@ -280,7 +289,7 @@ fun ConnectionDashboard(viewModel: MainViewModel, state: MainUiState, modifier: 
             }
             TrafficCard(viewModel, state.isRunning, compact)
             val ready = state.isRunning && !state.connecting && !state.isTesting
-            val automatic by viewModel.automatic.collectAsStateWithLifecycle()
+            val mode by viewModel.connectionMode.collectAsStateWithLifecycle()
             var expanded by remember { mutableStateOf(false) }
             val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
@@ -298,22 +307,23 @@ fun ConnectionDashboard(viewModel: MainViewModel, state: MainUiState, modifier: 
                             Row(Modifier.padding(horizontal = 10.dp).heightIn(min = 72.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                if (ping && state.isTesting) {
+                                if (ping && state.testingCurrent && state.isTesting) {
                                     androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                                 } else {
                                     Icon(painterResource(if (ping) R.drawable.ic_srv_ping else R.drawable.ic_net_forward),
                                         null, Modifier.size(18.dp), tint = if (!ping || ready) colors.primary else colors.onSurfaceVariant)
                                 }
                                 Column(Modifier.weight(1f)) {
-                                    val showTitle = !ping || state.status == MainStatus.Connected ||
+                                    val bulk = state.isTesting && !state.testingCurrent
+                                    val showTitle = !ping || bulk || state.status == MainStatus.Connected ||
                                         state.status == MainStatus.Disconnected
                                     if (showTitle) {
                                         Text(stringResource(if (ping) R.string.net_ping_label else R.string.net_mode_label),
                                             style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                                     }
                                     Text(when {
-                                        !ping -> stringResource(if (automatic) R.string.net_mode_auto else R.string.net_mode_manual)
-                                        state.status == MainStatus.Connected -> stringResource(R.string.net_probe)
+                                        !ping -> stringResource(mode.title)
+                                        bulk || state.status == MainStatus.Connected -> stringResource(R.string.net_probe)
                                         else -> viewModel.formatStatus(state.status)
                                     }, style = MaterialTheme.typography.bodySmall,
                                         color = if (showTitle) colors.onSurfaceVariant else colors.onSurface,
@@ -322,10 +332,14 @@ fun ConnectionDashboard(viewModel: MainViewModel, state: MainUiState, modifier: 
                             }
                         }
                         if (!ping) androidx.compose.material3.DropdownMenu(expanded, { expanded = false }) {
-                            for (auto in listOf(false, true)) {
+                            for (choice in ConnectionMode.entries) {
                                 androidx.compose.material3.DropdownMenuItem(
-                                    text = { Text(stringResource(if (auto) R.string.net_mode_fastest else R.string.net_mode_pick)) },
-                                    onClick = { expanded = false; viewModel.setAutomatic(auto) }
+                                    text = { Text(stringResource(choice.option),
+                                        fontWeight = if (choice == mode) FontWeight.Bold else FontWeight.Normal) },
+                                    trailingIcon = {
+                                        androidx.compose.material3.RadioButton(selected = choice == mode, onClick = null)
+                                    },
+                                    onClick = { expanded = false; viewModel.setConnectionMode(choice) }
                                 )
                             }
                         }
@@ -358,6 +372,7 @@ private fun StatusHeader(
     powerSize: androidx.compose.ui.unit.Dp,
     gap: androidx.compose.ui.unit.Dp,
     onToggle: () -> Unit,
+    state: MainUiState,
 ) {
     val connectedSince by remember(viewModel) {
         viewModel.uiState.map { it.traffic.connectedSince }.distinctUntilChanged()
@@ -391,7 +406,7 @@ private fun StatusHeader(
             return@LaunchedEffect
         }
         while (true) {
-            elapsedSeconds = ((System.currentTimeMillis() - connectedSince) / 1000).coerceAtLeast(0L)
+            elapsedSeconds = ((android.os.SystemClock.elapsedRealtime() - connectedSince) / 1000).coerceAtLeast(0L)
             delay(1000L)
         }
     }
@@ -403,24 +418,31 @@ private fun StatusHeader(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            PowerButton(powerSize = powerSize, isRunning = isRunning, connecting = connecting || findingServer, onClick = onToggle)
+            PowerButton(powerSize = powerSize, isRunning = isRunning, connecting = connecting || findingServer, cancellable = findingServer, onClick = onToggle)
             Spacer(Modifier.height(gap / 2f))
             Text(
                 text = stringResource(
                     when {
+                        findingServer && state.refreshingSubs -> R.string.net_auto_refresh
+                        state.retryingServer -> R.string.net_auto_next
                         findingServer -> R.string.net_finding_server
                         connecting -> R.string.net_connecting
+                        isRunning && startError != null -> startError
                         isRunning -> R.string.home_connected
                         else -> R.string.home_disconnected
                     }
                 ),
                 fontSize = 19.sp,
                 fontWeight = FontWeight.Bold,
-                color = if (isRunning) ConnectedGreen else MaterialTheme.colorScheme.onSurface
+                color = if (isRunning && startError == null) ConnectedGreen else MaterialTheme.colorScheme.onSurface
             )
             Text(
                 text = when {
-                    connecting || findingServer -> "…"
+                    findingServer && state.scanTotal > 0 -> stringResource(R.string.net_auto_progress, state.scanned, state.scanTotal)
+                    findingServer -> stringResource(R.string.action_cancel)
+                    state.autoFailure != null && !isRunning && !connecting -> stringResource(state.autoFailure)
+                    connecting -> "…"
+                    isRunning && startError != null -> stringResource(R.string.acc_stop)
                     isRunning -> formatDuration(elapsedSeconds)
                     startError != null -> stringResource(startError)
                     else -> stringResource(R.string.net_tap)
@@ -453,14 +475,19 @@ private fun SubscriptionLine(label: String, level: UsageLevel) {
     }
 }
 
+private fun Long.remainingLabel(): String =
+    if (this in (195L * 1024 * 1024 * 1024 / 100) until (2L * 1024 * 1024 * 1024))
+        "${this / (1024 * 1024)} MB"
+    else toTrafficString()
+
 @Composable
-private fun SubscriptionDetails(usage: SubscriptionUsage) {
+internal fun SubscriptionDetails(usage: SubscriptionUsage) {
     usage.total?.let { total ->
         val remaining = usage.remaining
         val label = when {
             remaining == null -> stringResource(R.string.net_sub_total, total.toTrafficString())
             remaining <= 0L -> stringResource(R.string.net_sub_empty)
-            else -> stringResource(R.string.net_sub_remaining, remaining.toTrafficString(), total.toTrafficString())
+            else -> stringResource(R.string.net_sub_remaining, remaining.remainingLabel(), total.toTrafficString())
         }
         SubscriptionLine(label, UsageLevel.volume(remaining))
     }
@@ -468,7 +495,7 @@ private fun SubscriptionDetails(usage: SubscriptionUsage) {
     var now by remember(expiry) { mutableLongStateOf(System.currentTimeMillis() / 1000L) }
     LaunchedEffect(expiry) {
         while (now < expiry) {
-            delay(minOf(60L, expiry - now) * 1000L)
+            delay(UsageLevel.nextChangeSeconds(expiry - now) * 1000L)
             now = System.currentTimeMillis() / 1000L
         }
     }
@@ -486,7 +513,7 @@ private fun SubscriptionDetails(usage: SubscriptionUsage) {
 private fun TrafficCard(viewModel: MainViewModel, running: Boolean, compact: Boolean) {
     val data by remember(viewModel) {
         viewModel.uiState.map { it.traffic }.distinctUntilChanged()
-    }.collectAsStateWithLifecycle(initialValue = viewModel.uiState.value.traffic)
+    }.collectAsStateWithLifecycle(initialValue = TrafficUiState())
     val colors = MaterialTheme.colorScheme
     val samples = remember(data.downSamples, data.upSamples, running) {
         if (!running) emptyList() else data.downSamples.zip(data.upSamples) { down, up -> down + up }.takeLast(28)
@@ -552,7 +579,7 @@ private fun Sparkline(samples: List<Float>, color: Color, modifier: Modifier = M
 }
 
 @Composable
-private fun PowerButton(powerSize: androidx.compose.ui.unit.Dp, isRunning: Boolean, connecting: Boolean, onClick: () -> Unit) {
+private fun PowerButton(powerSize: androidx.compose.ui.unit.Dp, isRunning: Boolean, connecting: Boolean, cancellable: Boolean, onClick: () -> Unit) {
 
     val accent by animateColorAsState(if (isRunning) Color(0xFF00A66A) else Color(0xFF007BFF), label = "power")
     val top by animateColorAsState(if (isRunning) Color(0xFF00A966) else Color(0xFF00BAFF), tween(260), label = "powerTop")
@@ -567,7 +594,8 @@ private fun PowerButton(powerSize: androidx.compose.ui.unit.Dp, isRunning: Boole
         }.shadow(10.dp, CircleShape, ambientColor = accent, spotColor = accent)
             .clip(CircleShape).background(Brush.linearGradient(gradient))
             .border(2.dp, Color.White.copy(alpha = .86f), CircleShape)
-            .clickable(enabled = !connecting, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
+            .clickable(enabled = !connecting || cancellable, role = androidx.compose.ui.semantics.Role.Button,
+                onClickLabel = if (cancellable) stringResource(R.string.action_cancel) else null, onClick = onClick),
             contentAlignment = Alignment.Center) {
             if (connecting) androidx.compose.material3.CircularProgressIndicator(
                 Modifier.size(powerSize * .44f), color = Color.White, strokeWidth = 3.dp)
@@ -620,18 +648,9 @@ private fun GroupCard(
     val colors = MaterialTheme.colorScheme
     val dark = com.v2ray.ang.ui.compose.LocalDarkTheme.current
     val headerBlue = if (dark) Color(0xFF75B8FF) else Color(0xFF065CE9)
-    val joinedToList = isExpanded && count > 0
-    val bottom = if (joinedToList) 0.dp else 20.dp
-    val headerShape = RoundedCornerShape(20.dp, 20.dp, bottom, bottom)
-    Row(Modifier.fillMaxWidth().zIndex(1f).padding(top = 16.dp)
-        .drawWithContent {
-            if (joinedToList) {
-                val margin = 16.dp.toPx()
-                clipRect(-margin, -margin, size.width + margin, size.height) {
-                    this@drawWithContent.drawContent()
-                }
-            } else drawContent()
-        }
+    val headerShape = RoundedCornerShape(20.dp)
+    // Leave space outside the shadow layer before the first grid row.
+    Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = if (isExpanded && count > 0) 8.dp else 0.dp)
         .shadow(if (dark) 4.dp else 3.dp, headerShape, clip = true)
         .background(colors.surface).additionPulse(group = group.id).padding(horizontal = 8.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -757,7 +776,9 @@ private fun GroupCard(
 private fun ServerRow(
     server: ServersCache,
     compact: Boolean,
+    first: Boolean,
     last: Boolean,
+    rowGap: androidx.compose.ui.unit.Dp,
     divider: Boolean,
     isSelected: Boolean,
     onClick: () -> Unit,
@@ -769,30 +790,77 @@ private fun ServerRow(
 ) {
     val colors = MaterialTheme.colorScheme
     val delay = server.testDelayMillis
-    val bottom = if (last || compact) 20.dp else 0.dp
+    if (compact) {
+        CompactServerCard(server.guid, server.profile.remarks, serverProtocolDescription(server.profile),
+            delay, isSelected, onClick, onEdit, onPing, onShare, onRemove,
+            modifier = Modifier.padding(top = rowGap))
+        return
+    }
+    val top = if (first) 20.dp else 0.dp
+    val bottom = if (last) 20.dp else 0.dp
     Column(Modifier.fillMaxWidth()
-        .clip(RoundedCornerShape(0.dp, 0.dp, bottom, bottom))
+        .clip(RoundedCornerShape(top, top, bottom, bottom))
         .background(colors.surface)
-        .padding(horizontal = 6.dp).padding(bottom = if (last || compact) 6.dp else 0.dp)) {
+        .padding(horizontal = 6.dp).padding(top = if (first) 6.dp else 0.dp, bottom = if (last) 6.dp else 0.dp)) {
         if (divider && !isSelected) HorizontalDivider(color = colors.outlineVariant)
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
             .background(if (isSelected) selectedServerColor() else colors.surface)
             .additionPulse(server = server.guid),
             verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f).selectable(selected = isSelected, onClick = onClick)
-                .heightIn(min = 68.dp).padding(horizontal = if (compact) 6.dp else 12.dp, vertical = 10.dp),
+                .heightIn(min = 68.dp).padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (!compact) ServerBadge(server.profile.remarks)
+                ServerBadge(server.profile.remarks)
                 Column(Modifier.weight(1f)) {
-                    Text(if (compact) server.profile.remarks else serverTitle(server.profile.remarks),
+                    Text(serverTitle(server.profile.remarks),
                         fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(serverProtocolDescription(server.profile), style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (compact && delay != 0L) Latency(delay)
                 }
-                if (!compact && delay != 0L) Latency(delay)
+                if (delay != 0L) Latency(delay)
             }
             ServerPopup(server.guid, onEdit, onPing, onShare, onRemove)
+        }
+    }
+}
+
+@Composable
+internal fun CompactServerCard(
+    guid: String, name: String, protocol: String, delay: Long, selected: Boolean,
+    select: () -> Unit, edit: () -> Unit, ping: () -> Unit, share: (() -> Unit)?, remove: () -> Unit,
+    modifier: Modifier = Modifier, details: String? = null
+) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(16.dp)
+    Column(modifier.fillMaxWidth().clip(shape)
+        .background(if (selected) selectedServerColor() else colors.surface)
+        .border(1.dp, if (selected) colors.primary else colors.outlineVariant.copy(alpha = .55f), shape)
+        .additionPulse(server = guid)
+        .selectable(selected = selected, onClick = select)
+        .padding(top = 10.dp, bottom = 3.dp)) {
+        Text(name, Modifier.fillMaxWidth().padding(horizontal = 10.dp),
+            style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
+            minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (details != null) Text(details, Modifier.fillMaxWidth().padding(horizontal = 10.dp),
+            style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(Modifier.fillMaxWidth().padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(protocol, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(when {
+                    delay < 0 -> stringResource(R.string.toast_failure)
+                    delay == 0L -> "—"
+                    else -> "$delay ms"
+                }, style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Content),
+                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = when {
+                        delay == 0L -> colors.onSurfaceVariant
+                        delay in 1L..500L -> ConnectedGreen
+                        else -> colors.error
+                    })
+            }
+            ServerPopup(guid, edit, ping, share, remove)
         }
     }
 }
@@ -846,7 +914,7 @@ private fun ServerOption(label: Int, icon: Int, destructive: Boolean = false, ac
 @Composable
 private fun Latency(delay: Long) {
     Text(if (delay < 0) stringResource(R.string.toast_failure) else stringResource(R.string.home_ping_ms, delay),
-        fontSize = 12.sp, color = if (delay < 0) MaterialTheme.colorScheme.error else ConnectedGreen)
+        fontSize = 12.sp, color = if (delay <= 0 || delay > 500) MaterialTheme.colorScheme.error else ConnectedGreen)
 }
 
 /* ------------------------------------------------------ import buttons */

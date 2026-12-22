@@ -119,25 +119,27 @@ class ScannerActivity : HelperBaseComponentActivity() {
     }
 
     private fun showFileChooser() {
-        launchFileChooser("image/*") { uri ->
-            if (uri == null) return@launchFileChooser
-            // Decoding a photo takes long enough to freeze the UI, so do it off the main thread.
-            lifecycleScope.launch {
-                val text = try {
-                    withContext(Dispatchers.Default) {
-                        QRCodeDecoder.syncDecodeQRCode(this@ScannerActivity, uri)
-                    }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (e: Exception) {
-                    LogUtil.e(AppConfig.TAG, "Failed to decode QR code from file", e)
-                    null
+        launchFileChooser("image/*")
+    }
+
+    override fun onFilePicked(uri: android.net.Uri?) {
+        if (uri == null) return
+        // Decoding a photo takes long enough to freeze the UI, so do it off the main thread.
+        lifecycleScope.launch {
+            val text = try {
+                withContext(Dispatchers.Default) {
+                    QRCodeDecoder.syncDecodeQRCode(this@ScannerActivity, uri)
                 }
-                if (text.isNullOrEmpty()) {
-                    toast(R.string.toast_decoding_failed)
-                } else {
-                    finished(text)
-                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                LogUtil.e(AppConfig.TAG, "Failed to decode QR code from file", e)
+                null
+            }
+            if (text.isNullOrEmpty()) {
+                toast(R.string.toast_decoding_failed)
+            } else {
+                finished(text)
             }
         }
     }
@@ -157,6 +159,7 @@ fun ScannerScreen(
     onStopScan: () -> Unit,
     onScanResult: (String) -> Unit
 ) {
+    val context = LocalContext.current
     val isScanning = uiState == ScannerUiState.ACTIVE
     var cameraControl by remember { mutableStateOf<CameraControl?>(null) }
     var hasTorch by remember { mutableStateOf(false) }
@@ -231,6 +234,13 @@ fun ScannerScreen(
                 ScannerUiState.ACTIVE -> {
                     CameraXPreview(
                         onScanResult = onScanResult,
+                        onCameraError = {
+                            cameraControl = null
+                            hasTorch = false
+                            torchEnabled = false
+                            onStopScan()
+                            context.toast(R.string.net_camera_failed)
+                        },
                         onCameraReady = { control, info ->
                             cameraControl = control
                             hasTorch = info.hasFlashUnit()
@@ -341,6 +351,7 @@ fun ScannerOverlay() {
 @Composable
 fun CameraXPreview(
     onScanResult: (String) -> Unit,
+    onCameraError: () -> Unit,
     onCameraReady: (CameraControl, CameraInfo) -> Unit
 ) {
     val context = LocalContext.current
@@ -375,9 +386,11 @@ fun CameraXPreview(
         val preview = Preview.Builder().build()
         preview.setSurfaceProvider { request -> surfaceRequest = request }
 
+        var disposed = false
         val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
         cameraProviderFuture.addListener(
             {
+                if (disposed) return@addListener
                 try {
                     cameraProvider = cameraProviderFuture.get()
                     cameraProvider?.unbindAll()
@@ -392,12 +405,14 @@ fun CameraXPreview(
                     }
                 } catch (e: Exception) {
                     LogUtil.e(AppConfig.TAG, "CameraX bind failed", e)
+                    onCameraError()
                 }
             },
             ContextCompat.getMainExecutor(context)
         )
 
         onDispose {
+            disposed = true
             cameraProvider?.unbindAll()
             analysisExecutor.shutdownNow()
         }

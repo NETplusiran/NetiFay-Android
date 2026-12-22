@@ -1,6 +1,9 @@
 package com.v2ray.ang.ui.checkupdate
 
 import android.app.Application
+import androidx.core.content.edit
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
 import com.v2ray.ang.AppConfig
@@ -29,6 +32,10 @@ class CheckUpdateViewModel(application: Application) : BaseViewModel(application
 
     fun toggleCheckPreRelease(enabled: Boolean) {
         if (_isLoading.value) return
+        _updateResult.value = null
+        _ready.value = null
+        _drawerError.value = null
+        pending.edit { clear() }
         _checkPreRelease.value = enabled
         MmkvManager.encodeSettings(AppConfig.PREF_CHECK_UPDATE_PRE_RELEASE, enabled)
     }
@@ -38,6 +45,15 @@ class CheckUpdateViewModel(application: Application) : BaseViewModel(application
     private val _drawerError = MutableStateFlow<Int?>(null)
     val drawerError = _drawerError.asStateFlow()
     private var downloadRequested = false
+    private val pending = application.getSharedPreferences("netifay_transfer", 0)
+
+    init {
+        viewModelScope.launch { ApkUpdate.prune(app) }
+    }
+
+    fun resumePendingDownload() {
+        if (pending.contains("version")) refreshDrawer()
+    }
 
     fun startDrawerUpdate() {
         if (_progress.value != null) return
@@ -52,8 +68,13 @@ class CheckUpdateViewModel(application: Application) : BaseViewModel(application
     }
 
     internal fun refreshDrawer() {
-        if (_isLoading.value || _ready.value != null) return
+        if (_isLoading.value) return
         val preview = MmkvManager.decodeSettingsBool(AppConfig.PREF_CHECK_UPDATE_PRE_RELEASE, false)
+        if (preview != _checkPreRelease.value) {
+            _ready.value = null
+            pending.edit { clear() }
+        }
+        if (_ready.value != null) return
         if (!downloadRequested && _updateResult.value != null && preview == _checkPreRelease.value &&
             android.os.SystemClock.elapsedRealtime() - lastChecked < 15 * 60_000L) return
         _drawerError.value = null
@@ -64,7 +85,10 @@ class CheckUpdateViewModel(application: Application) : BaseViewModel(application
                 val result = UpdateCheckerManager.checkForUpdate(preview)
                 _updateResult.value = result
                 lastChecked = android.os.SystemClock.elapsedRealtime()
-                if (downloadRequested && result.hasUpdate) downloadVerifiedRelease(result)
+                val resume = pending.getString("version", null)
+                if (result.hasUpdate && (downloadRequested || (resume != null && resume == result.latestVersion))) {
+                    downloadVerifiedRelease(result, requestInstall = downloadRequested)
+                } else pending.edit { clear() }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -114,13 +138,14 @@ class CheckUpdateViewModel(application: Application) : BaseViewModel(application
 
     fun cancelDownload() {
         if (_progress.value == null) return
+        pending.edit { clear() }
         cancelled = true
         activeCall?.cancel()
     }
 
     override fun onCleared() {
-        cancelDownload()
-        super.onCleared()
+        cancelled = true
+        activeCall?.cancel()
     }
     private val _ready = MutableStateFlow<java.io.File?>(null)
     val ready = _ready.asStateFlow()
@@ -132,7 +157,11 @@ class CheckUpdateViewModel(application: Application) : BaseViewModel(application
         launchLoading { downloadVerifiedRelease(result) }
     }
 
-    private suspend fun downloadVerifiedRelease(result: CheckUpdateResult) {
+    private suspend fun downloadVerifiedRelease(result: CheckUpdateResult, requestInstall: Boolean = true) {
+        pending.edit {
+            putString("version", result.latestVersion)
+            putString("file", result.downloadUrl?.substringAfterLast('/'))
+        }
         cancelled = false
         _progress.value = DownloadProgress()
         try {
@@ -142,15 +171,16 @@ class CheckUpdateViewModel(application: Application) : BaseViewModel(application
                     if (cancelled) call.cancel()
                 }) { _progress.value = it }
             if (cancelled) {
-                apk.delete()
                 return
             }
+            pending.edit { clear() }
             _ready.value = apk
-            installChannel.trySend(Unit)
+            if (requestInstall) installChannel.trySend(Unit)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
             if (!cancelled) {
+                if (e is InvalidUpdate) pending.edit { clear() }
                 LogUtil.e(AppConfig.TAG, "Unable to download or verify APK", e)
                 val message = if (e is InvalidUpdate) R.string.net_apk_invalid else R.string.net_apk_failed
                 _drawerError.value = message

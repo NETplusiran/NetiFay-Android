@@ -53,6 +53,7 @@ object LauncherManager {
 
     fun stopService(context: Context) {
         //context.toast(R.string.toast_services_stop)
+        com.v2ray.ang.handler.SettingsChangeManager.cancelPendingRoutes()
         MessageHelper.sendMsg2Service(context, AppConfig.MSG_STATE_STOP, "")
     }
 

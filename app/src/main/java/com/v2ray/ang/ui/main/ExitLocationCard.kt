@@ -49,7 +49,7 @@ internal fun ExitLocationCard(state: MainUiState) {
     val locale = LocalConfiguration.current.locales[0]
     val fa = locale.language == "fa"
     val active = state.isRunning && !state.connecting && !state.selectedGuid.isNullOrBlank()
-    key(active, state.selectedGuid, locale) {
+    key(active, state.selectedGuid, state.networkRevision, locale) {
         var result by remember { mutableStateOf<ExitLocation?>(null) }
         var loading by remember { mutableStateOf(active) }
         var refresh by remember { mutableIntStateOf(0) }
